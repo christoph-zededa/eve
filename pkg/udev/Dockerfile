@@ -3,7 +3,8 @@
 # Copyright (c) 2024 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 ENV PKGS="udev kmod"
 RUN eve-alpine-deploy.sh
 

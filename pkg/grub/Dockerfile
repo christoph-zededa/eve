@@ -2,7 +2,8 @@
 # Copyright (c) 2025-2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS grub-build-base
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS grub-build-base
 ENV BUILD_PKGS="automake \
                make \
                bison \
@@ -57,8 +58,9 @@ RUN mkdir /grub-lib
 
 ENV GRUB_REPO=https://gitlab.freedesktop.org/gnu-grub/grub.git
 ADD ${GRUB_REPO}#${GRUB_COMMIT} /grub
+RUN rm -Rf /grub/.git
 ENV GNULIB_REVISION=9f48fb992a3d7e96610c4ce8be969cff2d61a01b
-ADD --keep-git-dir https://github.com/coreutils/gnulib.git#${GNULIB_REVISION} /gnulib
+ADD https://github.com/coreutils/gnulib.git#${GNULIB_REVISION} /gnulib
 
 WORKDIR /grub
 RUN mkdir -p /apply/patches

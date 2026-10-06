@@ -1,7 +1,9 @@
 # Copyright (c) 2023 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 ENV PKGS="alpine-baselayout musl-utils bash glib squashfs-tools util-linux e2fsprogs e2fsprogs-extra keyutils dosfstools coreutils sgdisk smartmontools"
 RUN eve-alpine-deploy.sh
 
@@ -9,7 +11,7 @@ RUN eve-alpine-deploy.sh
 # execs it for the offline shrink/grow and the post-mount restore/cleanup. The
 # filesystem/partition tools it shells out to (resize2fs, e2fsck, fsck.fat,
 # sgdisk, partx) are in the PKGS above.
-FROM lfedge/eve-storage-resizer:8a0279d26ed3fc71fd667be00e4b319c2d9a1581 AS storage-resizer
+FROM lfedge/eve-storage-resizer:${LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG} AS storage-resizer
 
 FROM scratch
 COPY --from=build /out/ /

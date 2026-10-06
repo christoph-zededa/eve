@@ -21,6 +21,7 @@ sinks-socket,\
 sources-prometheus-scrape,\
 sinks-prometheus'
 
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # hadolint ignore=DL3006
 FROM --platform=$BUILDPLATFORM ${RUST_VERSION} AS toolchain-base
 ARG TARGETARCH
@@ -41,7 +42,7 @@ RUN echo "Cargo target: $CARGO_BUILD_TARGET"
 # building the final image
 FROM toolchain AS builder
 ARG VECTOR_FEATURES
-ADD --keep-git-dir=true https://github.com/vectordotdev/vector.git#v0.54.0 /app
+ADD https://github.com/vectordotdev/vector.git#v0.54.0 /app
 
 # The vendored OpenSSL embeds SOURCE_DATE_EPOCH, or else the build time, in
 # its "built on:" string; use the commit time of the tag. Drop .git so
@@ -67,7 +68,7 @@ RUN SOURCE_DATE_EPOCH=$(cat /source-date-epoch) cargo build --release $VECTOR_FE
 RUN cargo sbom > sbom.spdx.json
 RUN cp "/app/target/$CARGO_BUILD_TARGET/release/vector" /app/target/
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS runtime
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS runtime
 ENV PKGS="inotify-tools"
 RUN eve-alpine-deploy.sh
 

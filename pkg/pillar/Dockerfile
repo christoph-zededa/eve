@@ -7,11 +7,18 @@
 ARG BUILD_PKGS_BASE="git gcc linux-headers libc-dev make linux-pam-dev m4 findutils util-linux make patch \
                      libintl libuuid libtirpc libblkid libcrypto3 zlib tar"
 
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_UEFI_AUTO_TAG
+ARG LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG
+ARG LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG
+ARG LFEDGE_EVE_FSCRYPT_AUTO_TAG
+ARG LFEDGE_EVE_GPT_TOOLS_AUTO_TAG
+ARG LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG
 # we use the same image in several places
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f
+ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG}
 
-FROM lfedge/eve-uefi:6fdb7a85081dea8c134ae108308d4e7855da62fe AS uefi-build
-FROM lfedge/eve-dom0-ztools:8320277a03fac54fc94d0497ef867ee05519ba1f  AS zfs
+FROM lfedge/eve-uefi:${LFEDGE_EVE_UEFI_AUTO_TAG} AS uefi-build
+FROM lfedge/eve-dom0-ztools:${LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG}  AS zfs
 RUN mkdir /out
 # copy zfs-related files from dom0-ztools using prepared list of files
 RUN while read -r x; do \
@@ -53,7 +60,7 @@ ARG BUILD_PKGS_BASE
 RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
 
 # hadolint ignore=DL3029
-FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:be9bca50d1d3485b25728e111c29a079b5fcb5d9 AS cross-compilers
+FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG} AS cross-compilers
 
 # will use several packages from target arch and copy them to sysroot
 # hadolint ignore=DL3006
@@ -169,9 +176,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build if [ "${TEST_TOOLS}" = "y" ]
     GOBIN=/final/opt/ GOFLAGS="" go install gotest.tools/gotestsum@v1.7.0; \
 fi
 
-FROM lfedge/eve-fscrypt:9d12dc9cf3a165a980131d60a251c51ac7fddfc2 AS fscrypt
-FROM lfedge/eve-gpt-tools:a94a7c1303e6e6caff6c5097e22c2c7bf58f98c2 AS gpttools
-FROM lfedge/eve-storage-resizer:8a0279d26ed3fc71fd667be00e4b319c2d9a1581 AS storage-resizer
+FROM lfedge/eve-fscrypt:${LFEDGE_EVE_FSCRYPT_AUTO_TAG} AS fscrypt
+FROM lfedge/eve-gpt-tools:${LFEDGE_EVE_GPT_TOOLS_AUTO_TAG} AS gpttools
+FROM lfedge/eve-storage-resizer:${LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG} AS storage-resizer
 
 # dhcpcd: Alpine 3.21+ ships a sufficiently up-to-date version (10.x with required IPv6 fixes).
 # No --platform means Docker BuildKit uses the target platform, giving us the correct binary arch.

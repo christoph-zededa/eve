@@ -3,14 +3,16 @@
 # Copyright (c) 2023-2025 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM lfedge/eve-dom0-ztools:8320277a03fac54fc94d0497ef867ee05519ba1f  AS dom0
+ARG LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-dom0-ztools:${LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG}  AS dom0
 
 # ===========================================================================
 # C builds (libtpms, swtpm, tpm2-tss, tpm2-tools, ptpm)
 # These use autoconf/automake with many -dev dependencies, so for now they
 # remain under QEMU emulation when cross-building.
 # ===========================================================================
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build-c
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-c
 ENV BUILD_PKGS="gcc g++ autoconf automake libtool make openssl-dev libtasn1-dev \
     json-glib-dev gnutls bash expect gawk socat libseccomp-dev gmp-dev \
     musl-utils autoconf-archive git json-c json-c-dev libcurl curl-dev \
@@ -52,7 +54,7 @@ RUN register-sbom-pkg.sh -n swtpm -v 732bbd6a -l BSD-3-Clause \
 
 # build tpm2-tss, it is needed by tpm2-tools
 WORKDIR /tpm2-tss
-ADD --keep-git-dir=true https://github.com/tpm2-software/tpm2-tss.git#4.0.1 /tpm2-tss
+ADD https://github.com/tpm2-software/tpm2-tss.git#4.0.1 /tpm2-tss
 RUN ./bootstrap && \
     ./configure --disable-dependency-tracking && \
     make -j$(nproc) && \
@@ -66,7 +68,7 @@ RUN register-sbom-pkg.sh -n tpm2-tss -v 4.0.1 -l BSD-2-Clause \
 
 # build tpm2-tools, it is needed by ptpm
 WORKDIR /tpm2-tools
-ADD --keep-git-dir=true https://github.com/tpm2-software/tpm2-tools.git#5.5 /tpm2-tools
+ADD https://github.com/tpm2-software/tpm2-tools.git#5.5 /tpm2-tools
 COPY patches/ /patches/
 RUN for patch in /patches/*.patch; do \
     echo "Applying $patch"; \
@@ -102,7 +104,7 @@ RUN rm /out/usr/lib/libprotoc.so*
 # This avoids QEMU, which is known to deadlock on go vet / go build.
 # ===========================================================================
 # hadolint ignore=DL3029
-FROM --platform=$BUILDPLATFORM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build-go
+FROM --platform=$BUILDPLATFORM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-go
 ARG TARGETARCH
 
 WORKDIR /vtpm-build

@@ -7,12 +7,13 @@
 # symbol table and DWARF sections: with them runc is 17 MB that cost 7 MB
 # in the compressed rootfs.
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 ENV BUILD_PKGS="bash gcc git libc-dev libseccomp-dev libseccomp-static linux-headers make"
 RUN eve-alpine-deploy.sh
 
 ENV RUNC_VERSION=v1.3.3
-ADD --keep-git-dir=true https://github.com/opencontainers/runc.git#${RUNC_VERSION} /runc
+ADD https://github.com/opencontainers/runc.git#${RUNC_VERSION} /runc
 WORKDIR /runc
 # The build linuxkit/runc uses, plus -s -w.
 RUN make static BUILDTAGS="seccomp" EXTRA_FLAGS="-buildmode pie" EXTRA_LDFLAGS="-s -w -extldflags \\\"-fno-PIC -static\\\""

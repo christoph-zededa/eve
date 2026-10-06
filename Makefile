@@ -504,11 +504,11 @@ ifneq ($(PLATFORM),ai-generic)
         PKGS_PLATFORM_EXCLUDE=|glibc$$
 endif
 ifeq ($(HV),k)
-        PKGS_$(ZARCH)=$(shell find pkg -maxdepth 1 -type d | grep -Ev "eve|alpine|sources$$$(PKGS_PLATFORM_EXCLUDE)")
+        PKGS_$(ZARCH)=$(shell find pkg -maxdepth 1 -mindepth 1 -type d | grep -Ev "eve|alpine|sources$$$(PKGS_PLATFORM_EXCLUDE)")
         ROOTFS_MAXSIZE_MB=10240
 else
         # kube and witness (built from kube) are not in non-k builds
-        PKGS_$(ZARCH)=$(shell find pkg -maxdepth 1 -type d | grep -Ev "eve|alpine|sources|kube|witness$$$(PKGS_PLATFORM_EXCLUDE)")
+        PKGS_$(ZARCH)=$(shell find pkg -maxdepth 1 -mindepth 1 -type d | grep -Ev "eve|alpine|sources|kube|witness$$$(PKGS_PLATFORM_EXCLUDE)")
         # nvidia platform requires more space
         ifeq (, $(findstring nvidia,$(PLATFORM)))
             ROOTFS_MAXSIZE_MB=290
@@ -536,7 +536,7 @@ PKGS=pkg/alpine $(PKGS_$(ZARCH))
 # eve-alpine-base is bootstrap image for eve-alpine
 # to update please see https://github.com/lf-edge/eve/blob/master/docs/BUILD.md#how-to-update-eve-alpine-package
 # if you want to bootstrap eve-alpine again, uncomment the line below
-# PKGS:=pkg/alpine-base $(PKGS)
+PKGS:=pkg/alpine-base $(PKGS)
 
 # these are the packages that, when built, also need to be loaded into docker
 # if you need a pkg to be loaded into docker, in addition to the lkt cache, add it here
@@ -902,7 +902,7 @@ config: $(CONFIG_IMG)		; $(QUIET): "$@: Succeeded, CONFIG_IMG=$(CONFIG_IMG)"
 ssh-key: $(SSH_KEY)
 rootfs: $(ROOTFS_IMGS) current
 sbom: $(SBOM)
-live: $(LIVE_IMG) $(BIOS_IMG) current	; $(QUIET): "$@: Succeeded, LIVE_IMG=$(LIVE_IMG)"
+live: cache-export-docker-load-all $(LIVE_IMG) $(BIOS_IMG) current	; $(QUIET): "$@: Succeeded, LIVE_IMG=$(LIVE_IMG)"
 live-%: $(LIVE).%		current ;  $(QUIET): "$@: Succeeded, LIVE=$(LIVE)"
 installer: $(INSTALLER).raw current
 installer.tar: $(INSTALLER_TAR)
@@ -1088,10 +1088,23 @@ $(LIVE).parallels: $(LIVE).raw
 	qemu-img convert -O parallels $< $@/live.0.$(PARALLELS_UUID).hds
 	qemu-img info -f parallels --output json $(LIVE).parallels/live.0.$(PARALLELS_UUID).hds | jq --raw-output '.["virtual-size"]' | xargs ./tools/parallels_disk.sh $(LIVE) $(PARALLELS_UUID)
 
+PKG_BUILD_YAMLS=$(foreach pkg,${PKGS} ${PKGS_HOSTARCH} ${PKGS_DOCKER_LOAD}, pkg/$(pkg:pkg/%=%)/$(strip $(call get_pkg_build_yml,$(pkg:pkg/%=%))))
 # top-level linuxkit packages targets, note the one enforcing ordering between packages
 pkgs: RESCAN_DEPS=
 pkgs: $(LINUXKIT) $(PKGS) $(LK_POSSIBLE_BUILD_ARG_TARGETS)
 	@echo Done building packages
+
+newpkgs: images/out/rootfs-$(HV)-$(PLATFORM).yml
+	go build -C tools/minilkt
+	./tools/minilkt/minilkt build --target-arch $(ZARCH) images/out/rootfs-$(HV)-$(PLATFORM).yml $(PKG_BUILD_YAMLS)
+	./tools/minilkt/minilkt build-pkg --target-arch $(ZARCH) pkg/u-boot/build.yml $(PKG_BUILD_YAMLS)
+	./tools/minilkt/minilkt build-pkg --target-arch $(ZARCH) pkg/uefi/build.yml $(PKG_BUILD_YAMLS)
+	./tools/minilkt/minilkt build-pkg --target-arch $(ZARCH) pkg/mkconf/build.yml $(PKG_BUILD_YAMLS)
+	for p in $(PKGS_DOCKER_LOAD); do \
+		 ./tools/minilkt/minilkt build-pkg pkg/$$p/build.yml --target-arch $(ZARCH) $(PKG_BUILD_YAMLS) || exit 1; \
+	done
+	./tools/minilkt/minilkt i e2l
+	@echo Done building packages $(PKGS)
 
 # pkg/witness copies kube-init from KUBE_TAG, substituted into the gitignored
 # generated Dockerfile, so its tag does not change when pkg/kube does. Forced

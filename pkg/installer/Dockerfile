@@ -2,6 +2,8 @@
 # Copyright (c) 2024 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
+ARG LFEDGE_EVE_DEBUG_AUTO_TAG
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # Interactive mode for the installer
 FROM --platform=$BUILDPLATFORM lfedge/eve-rust:1.93.1-2 AS rust-host
 ARG TARGETARCH
@@ -28,10 +30,10 @@ RUN cargo sbom > sbom.spdx.json
 
 RUN cp "/usr/local/my-installer/target/$CARGO_BUILD_TARGET/release/installer" /usr/local/my-installer/target/installer
 
-FROM lfedge/eve-debug:2e7d2b4ec3222dce75bc75c0c95ce630246dff23 AS debug
+FROM lfedge/eve-debug:${LFEDGE_EVE_DEBUG_AUTO_TAG} AS debug
 
 # Dockerfile to build installer img initrd
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ENV BUILD_PKGS="mkinitfs grep patch make coreutils musl-dev gcc g++ perl \
     autoconf automake libtool file bsd-compat-headers libc-dev \
@@ -57,11 +59,11 @@ RUN go build -o /out/vmcap ./vmcap
 
 WORKDIR /out
 
-ADD --keep-git-dir=true https://github.com/tpm2-software/tpm2-tools.git#5.5 /out/tpm2-tools-5.5
+ADD https://github.com/tpm2-software/tpm2-tools.git#5.5 /out/tpm2-tools-5.5
 
 # build tpm2-tss, it is needed by tpm2-tools
 WORKDIR /tpm2-tss
-ADD --keep-git-dir=true https://github.com/tpm2-software/tpm2-tss.git#4.0.1 /tpm2-tss
+ADD https://github.com/tpm2-software/tpm2-tss.git#4.0.1 /tpm2-tss
 RUN ./bootstrap && \
     ./configure --disable-dependency-tracking && \
     make -j$(nproc) && \

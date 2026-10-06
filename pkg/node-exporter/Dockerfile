@@ -5,10 +5,11 @@
 # is not part of the package build. Run it with:
 #   docker build --rm --target test --progress=plain --no-cache .
 
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 FROM prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe AS upstream
 
 # the release binary ships its symbol tables: 21 MB, 14.5 MB stripped
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS strip
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS strip
 ENV BUILD_PKGS="binutils"
 RUN eve-alpine-deploy.sh
 COPY --from=upstream /bin/node_exporter /node_exporter

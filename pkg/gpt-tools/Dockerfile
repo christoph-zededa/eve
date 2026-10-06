@@ -1,4 +1,5 @@
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 ENV BUILD_PKGS="gcc make file patch libc-dev linux-headers openssl-dev g++ tar coreutils"
 # util-linux-static on riscv64 is broken; we build libuuid from source instead (see below).
 ENV BUILD_PKGS_amd64="util-linux-static util-linux-dev"
@@ -69,7 +70,7 @@ RUN register-sbom-pkg.sh -n gptfdisk -v "${GPTFDISK_VERSION}" -l GPL-2.0-only -u
 #
 
 WORKDIR /
-ADD --keep-git-dir=true ${VBOOT_REPO}#${VBOOT_COMMIT} /vboot
+ADD ${VBOOT_REPO}#${VBOOT_COMMIT} /vboot
 
 WORKDIR /vboot
 RUN [ -d host/arch/riscv64 ] || cp -r host/arch/arm host/arch/riscv64

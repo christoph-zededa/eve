@@ -2,7 +2,8 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build-base
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-base
 
 FROM build-base AS build-amd64
 FROM build-base AS build-arm64
@@ -17,7 +18,7 @@ RUN eve-alpine-deploy.sh
 ENV FSCRYPT_COMMIT=v0.3.4
 WORKDIR /go/src/github.com/google/fscrypt
 # hadolint ignore=DL3020
-ADD --keep-git-dir=true https://github.com/google/fscrypt.git#${FSCRYPT_COMMIT} .
+ADD https://github.com/google/fscrypt.git#${FSCRYPT_COMMIT} .
 COPY patch/* ./
 
 # hadolint ignore=SC1097
