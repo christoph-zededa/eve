@@ -11,7 +11,8 @@
 # the kernel (CONFIG_QRTR and CONFIG_QCOM_PD_MAPPER), as in the BSP, so the
 # userspace qrtr-ns and pd-mapper are intentionally not shipped.
 
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
 ENV BUILD_PKGS="autoconf automake build-base bsd-compat-headers eudev-dev git glib-dev libbsd-dev libtool linux-headers meson pkgconf yaml-dev zstd-dev"
 RUN eve-alpine-deploy.sh
 
@@ -20,7 +21,7 @@ ENV STAGE=/qcom-out
 
 # libqrtr-glib (meta-openembedded: libqrtr-glib_git.bb, 1.2.2+git)
 ENV LIBQRTR_GLIB_REV=8991f0e93713ebf4da48ae4f23940ead42f64c8c
-ADD --keep-git-dir=true https://gitlab.freedesktop.org/mobile-broadband/libqrtr-glib.git#${LIBQRTR_GLIB_REV} /libqrtr-glib
+ADD https://gitlab.freedesktop.org/mobile-broadband/libqrtr-glib.git#${LIBQRTR_GLIB_REV} /libqrtr-glib
 WORKDIR /libqrtr-glib
 RUN meson setup build --buildtype=release --prefix=/usr --sysconfdir=/etc --libdir=/usr/lib \
           -Dgtk_doc=false -Dintrospection=false && \
@@ -30,7 +31,7 @@ RUN meson setup build --buildtype=release --prefix=/usr --sysconfdir=/etc --libd
 
 # qrtr (meta-qcom: qrtr_1.2.bb)
 ENV QRTR_VERSION=v1.2
-ADD --keep-git-dir=true https://github.com/linux-msm/qrtr.git#${QRTR_VERSION} /qrtr
+ADD https://github.com/linux-msm/qrtr.git#${QRTR_VERSION} /qrtr
 WORKDIR /qrtr
 RUN meson setup build --buildtype=release --prefix=/usr --libdir=/usr/lib \
           -Dqrtr-ns=disabled -Dsystemd-service=disabled && \
@@ -40,7 +41,7 @@ RUN meson setup build --buildtype=release --prefix=/usr --libdir=/usr/lib \
 
 # tqftpserv (meta-qcom: tqftpserv_1.2.bb)
 ENV TQFTPSERV_VERSION=v1.2
-ADD --keep-git-dir=true https://github.com/linux-msm/tqftpserv.git#${TQFTPSERV_VERSION} /tqftpserv
+ADD https://github.com/linux-msm/tqftpserv.git#${TQFTPSERV_VERSION} /tqftpserv
 WORKDIR /tqftpserv
 # systemd-unit-prefix must be set (no systemd here), the unit is discarded below
 RUN meson setup build --buildtype=release --prefix=/usr \
@@ -50,7 +51,7 @@ RUN meson setup build --buildtype=release --prefix=/usr \
 
 # rmtfs (meta-qcom: rmtfs_1.3.bb)
 ENV RMTFS_VERSION=v1.3
-ADD --keep-git-dir=true https://github.com/linux-msm/rmtfs.git#${RMTFS_VERSION} /rmtfs
+ADD https://github.com/linux-msm/rmtfs.git#${RMTFS_VERSION} /rmtfs
 WORKDIR /rmtfs
 # qmi_rmtfs.[ch] are already generated in-tree, touch them so make doesn't try
 # to regenerate them with qmic (not available)
@@ -63,7 +64,7 @@ RUN touch qmi_rmtfs.c qmi_rmtfs.h && \
 # through the rpath) and the DSP libraries/configuration in dsp/
 ENV FASTRPC_VERSION=v1.0.7
 ENV QCOM_VENDOR_DIR=/opt/vendor/qcom
-ADD --keep-git-dir=true https://github.com/qualcomm/fastrpc.git#${FASTRPC_VERSION} /fastrpc
+ADD https://github.com/qualcomm/fastrpc.git#${FASTRPC_VERSION} /fastrpc
 WORKDIR /fastrpc
 RUN autoreconf -fi && \
     ./configure --prefix="${QCOM_VENDOR_DIR}" --sbindir="${QCOM_VENDOR_DIR}/bin" \
@@ -120,7 +121,7 @@ RUN find "${STAGE}" -type f \( -perm -u+x -o -name '*.so*' \) -exec ldd {} \; 2>
 # user PD on that board.
 # Separate stage: these are Hexagon (DSP) binaries, nothing to build, and they
 # must not go through the ldd/strip step of the build stage.
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS dsp-binaries
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS dsp-binaries
 ENV BUILD_PKGS="coreutils patch"
 RUN eve-alpine-deploy.sh
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
@@ -155,7 +156,7 @@ RUN dangling=$(find -L "${DSP_DIR}" -type l) && \
 # /usr/lib/aarch64-linux-gnu, so they need glibc >= 2.38 in the container.
 # Pinned on snapshot.debian.org, which keeps every package version. Only arm64
 # devices use them, other architectures get nothing.
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS fastrpc-glibc-arm64
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS fastrpc-glibc-arm64
 ENV BUILD_PKGS="dpkg xz"
 RUN eve-alpine-deploy.sh
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
@@ -202,7 +203,7 @@ RUN mkdir -p "${OUT}/lib" /sbom-out /x ; \
     done ; \
     ls -l "${OUT}" "${OUT}/lib"
 
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS fastrpc-glibc-amd64
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS fastrpc-glibc-amd64
 RUN mkdir -p /glibc-out /sbom-out/lib/apk/db && touch /sbom-out/lib/apk/db/installed
 
 FROM fastrpc-glibc-amd64 AS fastrpc-glibc-riscv64

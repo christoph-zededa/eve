@@ -1,4 +1,5 @@
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-base
+ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-base
 ENV BUILD_PKGS="abuild curl tar make linux-headers patch g++ git gcc ncurses-dev autoconf file sudo scdoc lua5.3-lzlib lua5.3"
 RUN eve-alpine-deploy.sh
 
@@ -28,11 +29,11 @@ COPY --chown=builder:abuild patches/aports /home/builder/patches
 WORKDIR $APORTS
 RUN for patch in /home/builder/patches/*.patch ; do patch -p1 < "$patch" || exit 1 ; done
 
-ADD --chown=builder:abuild --unpack=false https://distfiles.alpinelinux.org/distfiles/v3.24/binutils-2.45.1.tar.xz /var/cache/distfiles/binutils-2.45.1.tar.xz
-ADD --chown=builder:abuild --unpack=false https://distfiles.alpinelinux.org/distfiles/v3.24/binutils-with-gold-2.44.tar.xz /var/cache/distfiles/binutils-with-gold-2.44.tar.xz
-ADD --chown=builder:abuild --unpack=false https://distfiles.alpinelinux.org/distfiles/v3.24/gcc-15.2.0.tar.xz /var/cache/distfiles/gcc-15.2.0.tar.xz
-ADD --chown=builder:abuild --unpack=false https://distfiles.alpinelinux.org/distfiles/v3.24/libucontext-1.5.1.tar.xz /var/cache/distfiles/libucontext-1.5.1.tar.xz
-ADD --chown=builder:abuild --unpack=false https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz /var/cache/distfiles/musl-1.2.6.tar.gz
+ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/binutils-2.45.1.tar.xz /var/cache/distfiles/binutils-2.45.1.tar.xz
+ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/binutils-with-gold-2.44.tar.xz /var/cache/distfiles/binutils-with-gold-2.44.tar.xz
+ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/gcc-15.2.0.tar.xz /var/cache/distfiles/gcc-15.2.0.tar.xz
+ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/libucontext-1.5.1.tar.xz /var/cache/distfiles/libucontext-1.5.1.tar.xz
+ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz /var/cache/distfiles/musl-1.2.6.tar.gz
 
 RUN sudo chmod a+r /var/cache/distfiles/*
 
@@ -51,7 +52,7 @@ FROM build-base AS build-armhf
 # we do not support cross-compilers for riscv64 host
 # as gcc-gnat is not available on riscv64
 # we cannot build cross-compilers without additional patches
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-riscv64
+FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-riscv64
 
 # hadolint ignore=DL3006
 FROM build-${TARGETARCH} AS build

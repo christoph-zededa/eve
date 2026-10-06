@@ -3,7 +3,9 @@
 #
 # DON'T FORGET TO UPDATE THE HASH WHEN SOMETHING CHANGES!
 # please see https://github.com/lf-edge/eve/blob/master/docs/BUILD.md#how-to-update-eve-alpine-package
-FROM lfedge/eve-alpine-base:d6cb40645d10134d768e8aa4443f2df8bb505277 AS cache-build
+
+ARG LFEDGE_EVE_ALPINE_BASE_AUTO_TAG
+FROM lfedge/eve-alpine-base:${LFEDGE_EVE_ALPINE_BASE_AUTO_TAG} AS cache-build
 
 ARG ALPINE_VERSION=3.24
 # this is only needed once, when this package
@@ -43,7 +45,7 @@ done
 RUN cp /mirror/${ALPINE_VERSION}/rootfs/etc/apk/repositories /etc/apk
 RUN apk update
 
-FROM lfedge/eve-alpine-base:d6cb40645d10134d768e8aa4443f2df8bb505277 AS compactor
+FROM lfedge/eve-alpine-base:${LFEDGE_EVE_ALPINE_BASE_AUTO_TAG} AS compactor
 ARG TARGETARCH
 ARG GO_VERSION=1.26.11
 
