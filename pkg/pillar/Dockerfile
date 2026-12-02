@@ -8,10 +8,10 @@ ARG BUILD_PKGS_BASE="git gcc linux-headers libc-dev make linux-pam-dev m4 findut
                      libintl libuuid libtirpc libblkid libcrypto1.1 zlib tar"
 
 # we use the same image in several places
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:308b37b2049096bc2385c28c1cbeef436985cc87
+ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:51f375575893138e747bca5adcc88416277fc216
 
-FROM lfedge/eve-uefi:0813a2a0bc6eb92446346210070cf5e6b3cb9682 as uefi-build
-FROM lfedge/eve-dom0-ztools:1d83564a1f068cffe472a8c8608c3eb39c6c97e2 as zfs
+FROM lfedge/eve-uefi:bb719ee7b5abd9b6142dcde4bcc244b5954fa030 as uefi-build
+FROM lfedge/eve-dom0-ztools:1748a766a35e95e3a8dc23334157394a396b3db6 as zfs
 RUN mkdir /out
 # copy zfs-related files from dom0-ztools using prepared list of files
 RUN while read -r x; do \
@@ -137,9 +137,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build if [ "${TEST_TOOLS}" = "y" ]
     GOBIN=/final/opt/ GOFLAGS="" go install gotest.tools/gotestsum@v1.7.0; \
 fi
 
-FROM lfedge/eve-fscrypt:3ea961a94d9626c3ec905540f637186da6d00780 as fscrypt
-FROM lfedge/eve-dnsmasq:71692194e607f6e70cde784dde451c6ba7480ef1 as dnsmasq
-FROM lfedge/eve-gpt-tools:7b637a06d2a443044b05f35f1d1358babb5f4ef8 as gpttools
+FROM lfedge/eve-fscrypt:96fce313d33daf1dc086260871093c1b6329d19c as fscrypt
+FROM lfedge/eve-dnsmasq:035d5348dbf6eaa29ad71426ae0a34d320d2eb67 as dnsmasq
+FROM lfedge/eve-gpt-tools:b064d3281c2dfc479a0584ca12506ca7dd8d3106 as gpttools
 
 # collector collects everything together and then does any processing like stripping binaries.
 # We use this interim "collector" so that we can do processing.
