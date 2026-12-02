@@ -305,6 +305,7 @@ func (m *Monitor) RunHealthChecks(ctx context.Context) {
 				log.Printf("warning: kubevirt feature-gate migration: %v", err)
 			}
 		}
+		m.ensureVirtLauncherImage(ctx)
 	}
 
 	clusterMode, err := k3s.IsClusterMode()
@@ -834,9 +835,10 @@ func (m *Monitor) reapplyNodeLabels(ctx context.Context) {
 	}
 }
 
-// reimportImages rebuilds the external-boot-image if it has gone
-// missing from containerd (e.g. after a containerd reset). Most calls
-// are a single image lookup.
+// reimportImages rebuilds the external-boot-image and re-imports the
+// virt-launcher if either has gone missing from containerd (e.g.
+// after a containerd reset or kubelet's image GC). Most calls are an
+// image lookup each.
 //
 // RT image re-imports are intentionally not handled in this
 // package; they belong with the RT-specific code path.
@@ -851,6 +853,34 @@ func (m *Monitor) reimportImages(ctx context.Context) {
 	}
 	if err := images.EnsureExternalBootImage(ctx, cc, m.eveRelease); err != nil {
 		log.Printf("warning: %v", err)
+	}
+	if err := images.EnsureLauncherImage(ctx, cc); err != nil {
+		log.Printf("warning: virt-launcher import: %v", err)
+	}
+}
+
+// ensureVirtLauncherImage keeps virt-operator on the virt-launcher
+// image this release ships, once KubeVirt is installed. A build
+// without the launcher has no ref file and changes nothing.
+func (m *Monitor) ensureVirtLauncherImage(ctx context.Context) {
+	installed, err := state.IsMarked(state.KubevirtInitialized)
+	if err != nil {
+		log.Printf("warning: check kubevirt marker: %v", err)
+		return
+	}
+	if !installed {
+		return
+	}
+	ref, err := images.ReadImageRef(images.LauncherRefFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		log.Printf("warning: virt-launcher image: %v", err)
+		return
+	}
+	if err := components.EnsureVirtLauncherImage(ctx, ref); err != nil {
+		log.Printf("warning: virt-launcher image: %v", err)
 	}
 }
 

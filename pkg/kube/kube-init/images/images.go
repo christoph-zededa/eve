@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package images imports pre-packaged container image tarballs into
-// the user-side containerd that k3s' kubelet consumes. Two flavours:
+// the user-side containerd that k3s' kubelet consumes. Three flavours:
 //
 //   - The external-boot-image, built on the device from the kernel
 //     and initrd in the running rootfs and tagged with the running EVE
@@ -12,6 +12,11 @@
 //     Longhorn, Multus, SUC, etc.) shipped as exported tarballs at
 //     their pinned versions. Importing locally avoids first-boot
 //     internet pulls.
+//   - EVE's own KubeVirt virt-launcher, built by
+//     pkg/kubevirt-virt-launcher and shipped as a tarball with the
+//     image reference it carries next to it. No registry has that
+//     image, and its tag changes with its content, so a changed
+//     launcher is imported instead of skipped.
 //
 // All imports are idempotent and best-effort: a missing tarball or
 // failed import is logged and the daemon continues. kubelet falls
@@ -38,6 +43,12 @@ const (
 	// kubelet pod specs reference, tagged with the running EVE
 	// release and :latest.
 	ExternalBootImageName = "docker.io/lfedge/eve-external-boot-image"
+
+	// LauncherTarball is the docker-archive of EVE's virt-launcher,
+	// and LauncherRefFile the image reference inside it, which
+	// virt-operator's VIRT_LAUNCHER_IMAGE names.
+	LauncherTarball = "/images/virt-launcher.tar"
+	LauncherRefFile = "/images/virt-launcher.ref"
 )
 
 // UpstreamImage describes one pre-packaged upstream image tarball.
@@ -80,12 +91,12 @@ var UpstreamImages = []UpstreamImage{
 	// the local copy saves a pull round-trip per upgrade Plan.
 	{Tarball: "/images/alpine.tar", Name: "docker.io/library/alpine", Tag: versions.Alpine},
 
-	// KubeVirt (5 images — operator + the 4 pods it spawns).
+	// KubeVirt (operator + 3 of the pods it spawns; virt-launcher is
+	// EVE's own, see EnsureLauncherImage).
 	{Tarball: "/images/virt-operator.tar", Name: "quay.io/kubevirt/virt-operator", Tag: versions.KubeVirt},
 	{Tarball: "/images/virt-api.tar", Name: "quay.io/kubevirt/virt-api", Tag: versions.KubeVirt},
 	{Tarball: "/images/virt-controller.tar", Name: "quay.io/kubevirt/virt-controller", Tag: versions.KubeVirt},
 	{Tarball: "/images/virt-handler.tar", Name: "quay.io/kubevirt/virt-handler", Tag: versions.KubeVirt},
-	{Tarball: "/images/virt-launcher.tar", Name: "quay.io/kubevirt/virt-launcher", Tag: versions.KubeVirt},
 
 	// CDI (7 images — operator + the 6 pods it spawns).
 	{Tarball: "/images/cdi-operator.tar", Name: "quay.io/kubevirt/cdi-operator", Tag: versions.CDI},
@@ -113,8 +124,8 @@ var UpstreamImages = []UpstreamImage{
 }
 
 // ImportAll orchestrates the per-boot image import phase: the EVE
-// external-boot-image (only when KubeVirt is enabled) plus the full
-// UpstreamImages catalog.
+// external-boot-image and virt-launcher (only when KubeVirt is
+// enabled) plus the full UpstreamImages catalog.
 //
 // Per-image failures are logged as warnings and not propagated:
 // kubelet's pull-on-first-use behaviour is the fall-back contract.
@@ -138,6 +149,9 @@ func ImportAll(ctx context.Context, eveRelease string, installKubevirt bool) err
 			log.Printf("WARNING: external-boot-image build failed: %v", err)
 		}
 		cleanupOldImages(ctx, cc, ExternalBootImageName, eveRelease)
+		if err := EnsureLauncherImage(ctx, cc); err != nil {
+			log.Printf("WARNING: virt-launcher import failed: %v", err)
+		}
 	}
 
 	for _, img := range UpstreamImages {
@@ -196,6 +210,51 @@ func importUpstreamImageWith(ctx context.Context, cc *kubectlx.ContainerdClient,
 	}
 	log.Printf("successfully imported upstream image %s", fullRef)
 	return nil
+}
+
+// EnsureLauncherImage imports LauncherTarball under the reference in
+// LauncherRefFile unless containerd already has that image. A build
+// without the launcher has no ref file and nothing to import.
+func EnsureLauncherImage(ctx context.Context, cc *kubectlx.ContainerdClient) error {
+	ref, err := ReadImageRef(LauncherRefFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	name, tag, err := parseImageRef(ref)
+	if err != nil {
+		return err
+	}
+	return importUpstreamImageWith(ctx, cc, LauncherTarball, name, tag)
+}
+
+// ReadImageRef reads the image reference stored in path and checks
+// that it names a tagged image.
+func ReadImageRef(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	ref := strings.TrimSpace(string(data))
+	if _, _, err := parseImageRef(ref); err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	return ref, nil
+}
+
+// parseImageRef splits ref into name and tag. The tag follows the
+// last ':' after the last '/', so a registry port stays in the name.
+func parseImageRef(ref string) (name, tag string, err error) {
+	if strings.ContainsAny(ref, " \t\n@") {
+		return "", "", fmt.Errorf("invalid image reference %q", ref)
+	}
+	i := strings.LastIndex(ref, ":")
+	if i <= 0 || i <= strings.LastIndex(ref, "/") || i == len(ref)-1 {
+		return "", "", fmt.Errorf("image reference %q has no tag", ref)
+	}
+	return ref[:i], ref[i+1:], nil
 }
 
 // EnsureExternalBootImage makes ExternalBootImageName:<eveRelease>

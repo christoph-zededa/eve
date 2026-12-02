@@ -50,9 +50,9 @@ that side's test.
 | `components` | Multus, KubeVirt, CDI, Longhorn, descheduler, debug-user RBAC, kube-vip, storage classes. |
 | `deploy` | Declarative DAG runner for the deploy graph (parallelism, deps, BestEffort). |
 | `clustermode` | Single↔HA transitions, startup-rank stagger, stale masterlease sweep, post-migration controller recycle. |
-| `monitor` | Steady-state watchers: cluster-config polling, user-overrides, log rotation, node-label drift. |
+| `monitor` | Steady-state watchers: cluster-config polling, user-overrides, log rotation, node-label drift, virt-operator's virt-launcher image. |
 | `update` | Cross-reboot upgrade flow for k3s + cluster components, KubeClusterUpdateStatus gating. |
-| `images` | external-boot-image build from the rootfs kernel and initrd; pre-packaged tarball import (rt-operator, KubeVirt/CDI/Longhorn). |
+| `images` | external-boot-image build from the rootfs kernel and initrd; pre-packaged tarball import (rt-operator, KubeVirt/CDI/Longhorn, and EVE's virt-launcher under the reference in `/images/virt-launcher.ref`). |
 | `tiebreaker` | Three-node HA: label/cordon the tie-breaker, scale operator deployments, patch DaemonSets. |
 | `vnc` | VNC proxy for KubeVirt VMIs; consumes `/run/edgeview/VncParams/`. |
 | `mgmtproxy` | HTTPS_PROXY/NO_PROXY env injection for containerd; cni0 anchor IP; CDI proxy patch. |

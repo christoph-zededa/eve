@@ -9,13 +9,16 @@
 // Deliberately a leaf: it imports nothing from kube-init, so any
 // package can consume it without a cycle.
 //
-// Two things outside the Go tree still carry these versions and must
-// be bumped in the same commit:
+// Three things outside the Go tree still carry these versions and
+// must be bumped in the same commit:
 //
 //   - update-component/expected_versions.yaml, which drives the
 //     drift check for multus/kubevirt/cdi/longhorn;
 //   - pkg/kube/kubevirt-operator.yaml, a vendored upstream manifest
-//     that names the virt-operator image and sets KUBEVIRT_VERSION.
+//     that names the virt-operator image and sets KUBEVIRT_VERSION;
+//   - pkg/kubevirt-virt-launcher/Dockerfile, which builds EVE's
+//     virt-launcher from the same KubeVirt release (and with it the
+//     pin in pkg/kube/Dockerfile).
 package versions
 
 // Cluster component versions. Only K3s is overridable at runtime:

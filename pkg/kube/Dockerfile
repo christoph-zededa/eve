@@ -19,6 +19,11 @@
 # hadolint ignore=DL3029
 FROM --platform=linux/amd64 ghcr.io/k8snetworkplumbingwg/sriov-cni@sha256:fce504e683275ab59215065ddf6433ca80d1b4b53f0d4b0cdf037da6701c7cb4 AS sriov-cni-bin
 
+# KubeVirt's virt-launcher from pkg/kubevirt-virt-launcher: a docker-archive
+# and the image reference inside it, which kube-init imports and
+# virt-operator's VIRT_LAUNCHER_IMAGE names.
+FROM lfedge/eve-kubevirt-virt-launcher:00b0cf5b425ec0730f95096c3dd314d610854f41 AS virt-launcher
+
 FROM lfedge/eve-alpine:ce3d0be803cf6912083f71ec01761123faf9144f AS build
 
 ARG TARGETARCH
@@ -106,6 +111,14 @@ COPY cfg-manifests/04-multinode-watch-cache.yaml /etc/kube/
 COPY multus-daemonset.yaml /etc
 COPY kubevirt-operator.yaml /etc
 COPY kubevirt-features.yaml /etc
+
+# The operator manifest names EVE's virt-launcher. The checks fail the build
+# on a reference that is not pkg/kubevirt-virt-launcher's, or one the
+# manifest does not end up with.
+COPY --from=virt-launcher /virt-launcher.tar /virt-launcher.ref /images/
+RUN grep -qx 'docker\.io/lfedge/eve-kubevirt-virt-launcher:v[0-9.]*-[0-9a-f]\{12\}' /images/virt-launcher.ref
+RUN sed -i "s|@VIRT_LAUNCHER_IMAGE@|$(cat /images/virt-launcher.ref)|" /etc/kubevirt-operator.yaml
+RUN grep -qF "value: \"$(cat /images/virt-launcher.ref)\"" /etc/kubevirt-operator.yaml
 
 # Longhorn config
 COPY lh-cfg-v1.9.1.yaml /etc/

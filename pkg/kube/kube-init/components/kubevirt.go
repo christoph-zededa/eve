@@ -12,8 +12,17 @@ import (
 	"github.com/lf-edge/eve/pkg/kube/kube-init/kubeclient"
 	"github.com/lf-edge/eve/pkg/kube/kube-init/kubectlx"
 	"github.com/lf-edge/eve/pkg/kube/kube-init/state"
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+)
+
+const (
+	// virtOperatorContainer is the container in the virt-operator
+	// Deployment, and virtLauncherImageEnv the variable on it that
+	// names the virt-launcher image KubeVirt deploys.
+	virtOperatorContainer = "virt-operator"
+	virtLauncherImageEnv  = "VIRT_LAUNCHER_IMAGE"
 )
 
 // standardFeatureGates is the EVE-expected set of KubeVirt feature
@@ -95,4 +104,65 @@ func buildFeatureGatesPatch(gates []string) string {
 		},
 	})
 	return string(patch)
+}
+
+// EnsureVirtLauncherImage points virt-operator at the virt-launcher
+// image ref when its Deployment names another one. The operator
+// manifest names the image too, but a node keeps the manifest it was
+// installed with until the next KubeVirt upgrade. virt-operator
+// restarts with the new value and rolls KubeVirt over to it; running
+// VMs keep their launcher until they restart.
+func EnsureVirtLauncherImage(ctx context.Context, ref string) error {
+	deployments := kubeclient.Default().Clientset.AppsV1().Deployments(kubectlx.KubeVirtNamespace)
+	d, err := deployments.Get(ctx, kubevirtOperatorDeployment, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("get %s: %w", kubevirtOperatorDeployment, err)
+	}
+	if launcherImageUpToDate(d, ref) {
+		return nil
+	}
+	log.Printf("pointing %s at virt-launcher image %s", kubevirtOperatorDeployment, ref)
+	if _, err := deployments.Patch(ctx, kubevirtOperatorDeployment, types.StrategicMergePatchType,
+		buildLauncherImagePatch(ref), metav1.PatchOptions{}); err != nil {
+		return fmt.Errorf("patch %s: %w", kubevirtOperatorDeployment, err)
+	}
+	return nil
+}
+
+// launcherImageUpToDate reports whether d's virt-operator container
+// already names ref.
+func launcherImageUpToDate(d *appsv1.Deployment, ref string) bool {
+	for _, c := range d.Spec.Template.Spec.Containers {
+		if c.Name != virtOperatorContainer {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == virtLauncherImageEnv {
+				return e.Value == ref
+			}
+		}
+	}
+	return false
+}
+
+// buildLauncherImagePatch builds the strategic merge patch that sets
+// VIRT_LAUNCHER_IMAGE on virt-operator. Containers and env entries
+// merge by name, so the rest of the Deployment stays as it is.
+func buildLauncherImagePatch(ref string) []byte {
+	patch, _ := json.Marshal(map[string]any{
+		"spec": map[string]any{
+			"template": map[string]any{
+				"spec": map[string]any{
+					"containers": []map[string]any{{
+						"name": virtOperatorContainer,
+						"env": []map[string]string{{
+							"name":  virtLauncherImageEnv,
+							"value": ref,
+						}},
+					}},
+				},
+			},
+		},
+	})
+	return patch
 }

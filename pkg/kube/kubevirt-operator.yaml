@@ -8285,6 +8285,10 @@ spec:
           value: "true"
         - name: VIRT_OPERATOR_IMAGE
           value: quay.io/kubevirt/virt-operator:v1.7.3
+        # EVE's virt-launcher; pkg/kube's Dockerfile fills in the image
+        # reference that pkg/kubevirt-virt-launcher built.
+        - name: VIRT_LAUNCHER_IMAGE
+          value: "@VIRT_LAUNCHER_IMAGE@"
         - name: WATCH_NAMESPACE
           valueFrom:
             fieldRef:
