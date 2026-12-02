@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Zededa, Inc.
+# SPDX-License-Identifier: Apache-2.0
+org: lfedge
+image: eve-kubevirt-virt-launcher
+# dnf installs from the CentOS Stream 10 mirror in RUN steps.
+network: yes
