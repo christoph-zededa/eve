@@ -49,7 +49,7 @@ RUN cargo sbom > sbom.spdx.json
 RUN cp /app/target/$CARGO_BUILD_TARGET/release/monitor /app/target/
 
 
-FROM lfedge/eve-alpine:308b37b2049096bc2385c28c1cbeef436985cc87 AS runtime
+FROM lfedge/eve-alpine:51f375575893138e747bca5adcc88416277fc216 AS runtime
 ENV PKGS="kbd pciutils usbutils"
 RUN eve-alpine-deploy.sh
 
