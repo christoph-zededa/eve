@@ -1,5 +1,4 @@
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-base
+FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-base
 ENV BUILD_PKGS="abuild curl tar make linux-headers patch g++ git gcc ncurses-dev autoconf file sudo scdoc lua5.3-lzlib lua5.3"
 RUN eve-alpine-deploy.sh
 
@@ -52,7 +51,7 @@ FROM build-base AS build-armhf
 # we do not support cross-compilers for riscv64 host
 # as gcc-gnat is not available on riscv64
 # we cannot build cross-compilers without additional patches
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-riscv64
+FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-riscv64
 
 # hadolint ignore=DL3006
 FROM build-${TARGETARCH} AS build
