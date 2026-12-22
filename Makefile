@@ -489,7 +489,6 @@ SBOM_STAMP_CMD=SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) $(SBOM_STAMP) -name eve -v
 GET_DEPS_DIR=./tools/get-deps
 GET_DEPS=./tools/get-deps/get-deps
 # Reachable Dockerfile stages, hence package deps, depend on both arches
-PKG_DEPS_MK=pkg-deps-$(HOSTARCH)-$(ZARCH).mk
 
 DOCKERFILE_FROM_CHECKER_DIR=./tools/dockerfile-from-checker/
 DOCKERFILE_FROM_CHECKER=$(DOCKERFILE_FROM_CHECKER_DIR)/dockerfile-from-checker
@@ -652,7 +651,7 @@ lh-snap-revert: $(GOBUILDER) | $(DIST)
 	@echo Built $(DIST)/lh-snap-revert
 
 clean:
-	rm -rf $(DIST) images/out pkg-deps*.mk
+	rm -rf $(DIST) images/out
 
 $(DOCKERFILE_FROM_CHECKER): $(DOCKERFILE_FROM_CHECKER_DIR)/*.go $(DOCKERFILE_FROM_CHECKER_DIR)/go.*
 	make -C $(DOCKERFILE_FROM_CHECKER_DIR)
@@ -1397,7 +1396,7 @@ get_pkg_build_k_yml = $(if $(and $(filter y,$(DEV)),$(wildcard pkg/$1/build-k-de
                              $(if $(wildcard pkg/$1/build-k-$(PLATFORM).yml),build-k-$(PLATFORM).yml, \
                              $(if $(wildcard pkg/$1/build-k.yml),build-k.yml,$(call get_pkg_build_plat_yml,$1))))
 
-eve-%: pkg/%/Dockerfile $(LINUXKIT) $(RESCAN_DEPS)
+eve-%: pkg/%/Dockerfile $(LINUXKIT)
 	$(QUIET): "$@: Begin: LINUXKIT_PKG_TARGET=$(LINUXKIT_PKG_TARGET)"
 	$(eval LINUXKIT_DOCKER_LOAD := $(if $(filter $(PKGS_DOCKER_LOAD),$*),--docker,))
 	$(eval LINUXKIT_BUILD_PLATFORMS_LIST := $(call uniq,linux/$(ZARCH) $(if $(filter $(PKGS_HOSTARCH),$*),linux/$(HOSTARCH),)))
@@ -1405,7 +1404,13 @@ eve-%: pkg/%/Dockerfile $(LINUXKIT) $(RESCAN_DEPS)
 	$(eval PKG_FORCE_BUILD := $(if $(strip $(FORCE_BUILD)),$(FORCE_BUILD),$(if $(filter $*,$(FORCE_BUILD_PKGS)),--force,)))
 	$(eval LINUXKIT_PULL := $(if $(and $(filter $(PKGS_HOSTARCH),$*),$(filter-out $(HOSTARCH),$(ZARCH))),$(if $(PKG_FORCE_BUILD),,--pull),))
 	$(eval LINUXKIT_FLAGS := $(if $(filter manifest,$(LINUXKIT_PKG_TARGET)),,$(PKG_FORCE_BUILD) $(LINUXKIT_DOCKER_LOAD) $(LINUXKIT_PULL) $(LINUXKIT_BUILD_PLATFORMS) --sbom-scanner $(SBOM_SCANNER)))
+ifeq ($(LINUXKIT_PKG_TARGET),build)
+	$(QUIET)go build -C tools/minilkt
+	$(QUIET)./tools/minilkt/minilkt build-pkg --target-arch $(ZARCH) pkg/$*/$(strip $(call get_pkg_build_yml,$*)) $(PKG_BUILD_YAMLS)
+	$(QUIET)./tools/minilkt/minilkt i e2l
+else
 	$(QUIET)$(LINUXKIT) $(DASH_V) pkg $(LINUXKIT_PKG_TARGET) $(LINUXKIT_OPTS) $(LINUXKIT_EXTRA_BUILD_ARGS) $(LINUXKIT_FLAGS) --build-yml $(call get_pkg_build_yml,$*) pkg/$*
+endif
 	$(QUIET)if [ -n "$(PRUNE)" ]; then \
 		flock $(PARALLEL_BUILD_LOCK) docker image prune -f; \
 	fi
