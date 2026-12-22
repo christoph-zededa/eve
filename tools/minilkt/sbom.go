@@ -1,13 +1,18 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/opencontainers/go-digest"
 	imgspecv1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -15,6 +20,7 @@ import (
 	"go.podman.io/buildah"
 	"go.podman.io/buildah/define"
 	"go.podman.io/image/v5/manifest"
+	"go.podman.io/image/v5/pkg/compression"
 	"go.podman.io/image/v5/types"
 	"go.podman.io/storage"
 )
@@ -81,14 +87,20 @@ func sbomDir(ctx context.Context, store storage.Store, image string, sysCtx *typ
 }
 
 // sbomAttestation stores the statements of sbomDir as an attestation manifest
-// in the linuxkit cache. It returns the index entry that linuxkit build finds
-// the SBOM of the image with manifest imageDigest by.
-func sbomAttestation(ctx context.Context, store storage.Store, image string, imageDigest digest.Digest, sysCtx *types.SystemContext) (imgspecv1.Descriptor, error) {
+// in the linuxkit cache, with the layer of each file in its comment as
+// BuildKit's exporter writes it. It returns the index entry that linuxkit
+// build finds the SBOM of the image with manifest imageDigest and layers
+// imageLayers by.
+func sbomAttestation(ctx context.Context, store storage.Store, image string, imageDigest digest.Digest, imageLayers []imgspecv1.Descriptor, sysCtx *types.SystemContext) (imgspecv1.Descriptor, error) {
 	dir, err := sbomDir(ctx, store, image, sysCtx)
 	if err != nil {
 		return imgspecv1.Descriptor{}, err
 	}
 	statements, err := os.ReadDir(dir)
+	if err != nil {
+		return imgspecv1.Descriptor{}, err
+	}
+	layerOf, err := layerOfFiles(imageLayers)
 	if err != nil {
 		return imgspecv1.Descriptor{}, err
 	}
@@ -103,6 +115,9 @@ func sbomAttestation(ctx context.Context, store storage.Store, image string, ima
 			PredicateType string `json:"predicateType"`
 		}
 		if err := json.Unmarshal(data, &statement); err != nil {
+			return imgspecv1.Descriptor{}, fmt.Errorf("scanner output %s: %w", s.Name(), err)
+		}
+		if data, err = stampLayerIDs(data, layerOf); err != nil {
 			return imgspecv1.Descriptor{}, fmt.Errorf("scanner output %s: %w", s.Name(), err)
 		}
 		layer, err := putLinuxkitBlob("application/vnd.in-toto+json", data)
@@ -141,9 +156,76 @@ func sbomAttestation(ctx context.Context, store storage.Store, image string, ima
 	return desc, nil
 }
 
+// linuxkitBlobPath returns where the linuxkit cache keeps the blob d.
+func linuxkitBlobPath(d digest.Digest) string {
+	return filepath.Join(linuxkitCacheDir(), "blobs", d.Algorithm().String(), d.Encoded())
+}
+
 // putLinuxkitBlob stores data as a blob of the linuxkit cache.
 func putLinuxkitBlob(mediaType string, data []byte) (imgspecv1.Descriptor, error) {
 	d := digest.FromBytes(data)
-	path := filepath.Join(linuxkitCacheDir(), "blobs", d.Algorithm().String(), d.Encoded())
-	return imgspecv1.Descriptor{MediaType: mediaType, Digest: d, Size: int64(len(data))}, os.WriteFile(path, data, 0o644)
+	return imgspecv1.Descriptor{MediaType: mediaType, Digest: d, Size: int64(len(data))}, os.WriteFile(linuxkitBlobPath(d), data, 0o644)
+}
+
+// layerOfFiles maps every path in layers to the topmost layer holding it, the
+// way BuildKit's exporter finds the layer of a file of the SBOMs it attests.
+func layerOfFiles(layers []imgspecv1.Descriptor) (map[string]digest.Digest, error) {
+	layerOf := map[string]digest.Digest{}
+	for _, l := range layers {
+		if err := addLayerFiles(layerOf, l.Digest); err != nil {
+			return nil, err
+		}
+	}
+	return layerOf, nil
+}
+
+// addLayerFiles sets the layer of every path in the layer blob d to d. A
+// whiteout holds no file.
+func addLayerFiles(layerOf map[string]digest.Digest, d digest.Digest) error {
+	f, err := os.Open(linuxkitBlobPath(d))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	r, _, err := compression.AutoDecompress(f)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	tr := tar.NewReader(r)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if p := path.Join("/", h.Name); !strings.HasPrefix(path.Base(p), ".wh.") {
+			layerOf[p] = d
+		}
+	}
+}
+
+// stampLayerIDs sets the comment of each file of the SPDX document in the
+// in-toto statement that has none to the layer holding the file, like
+// BuildKit's exporter does for the SBOMs it attests.
+func stampLayerIDs(statement []byte, layerOf map[string]digest.Digest) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(statement))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	predicate, _ := doc["predicate"].(map[string]any)
+	files, _ := predicate["files"].([]any)
+	for _, f := range files {
+		file, _ := f.(map[string]any)
+		name, _ := file["fileName"].(string)
+		comment, _ := file["comment"].(string)
+		if layer, ok := layerOf[path.Join("/", name)]; ok && comment == "" && file != nil {
+			file["comment"] = "layerID: " + layer.String()
+		}
+	}
+	return json.Marshal(doc)
 }

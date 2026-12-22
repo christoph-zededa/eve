@@ -81,7 +81,11 @@ func exportToLinuxkitCache(ctx context.Context, store storage.Store, image, lktI
 	if err != nil {
 		return err
 	}
-	att, err := sbomAttestation(ctx, store, image, digest, sysCtx)
+	var written imgspecv1.Manifest
+	if err := json.Unmarshal(blob, &written); err != nil {
+		return err
+	}
+	att, err := sbomAttestation(ctx, store, image, digest, written.Layers, sysCtx)
 	if err != nil {
 		return fmt.Errorf("SBOM of %s: %w", image, err)
 	}
