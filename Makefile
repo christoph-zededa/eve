@@ -604,7 +604,7 @@ test: $(LINUXKIT) pkg/pillar | $(DIST)
 	make -C pkg/pillar test
 	cp pkg/pillar/results.json $(DIST)/
 	cp pkg/pillar/results.xml $(DIST)/
-	make -C pkg/alpine/dnstest test
+	make -C pkg/pillar/dnstest test
 	make -C pkg/debug test
 	make -C pkg/node-exporter test
 	make -C pkg/vtpm test

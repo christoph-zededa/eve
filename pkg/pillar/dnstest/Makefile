@@ -5,8 +5,7 @@
 IMAGE_NAME ?= dnstest
 
 build:
-	docker build -t eve-alpine-dnstest ..
-	docker build --network=none -t $(IMAGE_NAME) .
+	docker build -t $(IMAGE_NAME) .
 
 test: build
 	docker run --rm --privileged $(IMAGE_NAME)
