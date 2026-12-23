@@ -10,10 +10,13 @@
 # into the package: see abuild/etc/abuild.conf.
 ARG LFEDGE_EVE_RECOVERTPM_AUTO_TAG
 ARG LFEDGE_EVE_BPFTRACE_AUTO_TAG
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 FROM lfedge/eve-recovertpm:${LFEDGE_EVE_RECOVERTPM_AUTO_TAG} AS recovertpm
 FROM lfedge/eve-bpftrace:${LFEDGE_EVE_BPFTRACE_AUTO_TAG} AS bpftrace
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM alpine:3.24 AS build
 ENV BUILD_PKGS="abuild curl tar make linux-headers patch g++ git gcc gpg gettext gettext-static ncurses-dev jq autoconf openssl-dev zlib-dev zlib-static gpg-agent pciutils usbutils lsblk"
 # Feel free to add additional packages here, but be aware that
 # EVE's rootfs image can be no larger than 300Mb (and don't
@@ -22,7 +25,14 @@ ENV BUILD_PKGS="abuild curl tar make linux-headers patch g++ git gcc gpg gettext
 # RUN apk add --no-cache gdb valgrind
 ENV PKGS="openssl openssh-client openssh-server tini util-linux ca-certificates pciutils usbutils tcpdump strace iproute2-minimal curl zlib procps-ng tar dmidecode iptables dhcpcd tio socat"
 
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 ENV LSHW_VERSION="02.20"
 
@@ -35,6 +45,9 @@ ENV MUSL_VERSION="1.2.6"
 ENV DISTFILES_MIRROR="/tmp/mirror"
 RUN mkdir -p ${DISTFILES_MIRROR}
 ADD --chown=builder:abuild http://ftp.us.debian.org/debian/pool/main/m/musl/musl_${MUSL_VERSION}.orig.tar.gz /var/cache/distfiles//musl-v${MUSL_VERSION}.tar.gz
+# abuild installs its makedepends offline, from the apk cache; plain alpine has none
+RUN ln -s /var/cache/apk /etc/apk/cache && apk update
+
 WORKDIR /musl
 RUN abuild -F checksum
 RUN abuild -r -F || :
@@ -61,6 +74,7 @@ RUN for patch in *.patch; do \
     make -j$(nproc) -C src VERSION=B.${LSHW_VERSION} NO_VERSION_CHECK=1 RPM_OPT_FLAGS=-DNONLS ZLIB=1 GZIP="busybox gzip -n9" static && \
     cp src/lshw-static /out/usr/bin/lshw && strip /out/usr/bin/lshw
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/merge-sbom-db.sh /bin/
 # Register lshw in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n lshw -v "B.${LSHW_VERSION}" -l GPL-2.0-only -u https://www.ezix.org/software/files/lshw
 

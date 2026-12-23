@@ -3,20 +3,21 @@
 # use the same set of packages for simplicity
 ARG BUILD_PKGS_BASE="autoconf automake bash binutils binutils-dev build-base bc bison curl dtc expat flex openssl-dev util-linux-dev swig gnutls-dev perl python3 python3-dev py3-setuptools py3-pycryptodome py3-elftools py3-cryptography"
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 ARG LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG
 # we use the same image in several places
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG}
+ARG EVE_ALPINE_IMAGE=alpine:3.24
 
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS build-native
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 
 # hadolint ignore=DL3006,DL3029
 FROM --platform=${BUILDPLATFORM} ${EVE_ALPINE_IMAGE} AS build-cross
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 
 # hadolint ignore=DL3029
 FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG} AS cross-compilers
@@ -25,7 +26,12 @@ FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_C
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS cross-compile-libs
 ENV PKGS musl-dev libgcc libintl libuuid libtirpc libblkid libattr
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # adjust EVE_TARGET_ARCH for cross-compiler
 FROM build-cross AS build-cross-target-amd64

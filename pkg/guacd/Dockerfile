@@ -1,10 +1,20 @@
 # Copyright (c) 2023 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
 ENV BUILD_PKGS cairo-dev jpeg-dev libpng-dev gcc make libc-dev openssl-dev libvncserver-dev file patch
 ENV PKGS alpine-baselayout musl-utils libtasn1-progs p11-kit cairo jpeg libpng libvncserver
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 ENV GUACD_VERSION=1.0.0
 
@@ -16,6 +26,7 @@ COPY patches /patches
 
 RUN cd /uuid-1.6.2 ; ./configure --prefix=/usr/ && make -j "$(getconf _NPROCESSORS_ONLN)" && make install
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register ossp-uuid in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n ossp-uuid -v 1.6.2 -l MIT -u http://www.ossp.org/pkg/lib/uuid
 

@@ -4,7 +4,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ARG LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 FROM lfedge/eve-dom0-ztools:${LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG}  AS dom0
 
 # ===========================================================================
@@ -12,13 +15,20 @@ FROM lfedge/eve-dom0-ztools:${LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG}  AS dom0
 # These use autoconf/automake with many -dev dependencies, so for now they
 # remain under QEMU emulation when cross-building.
 # ===========================================================================
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-c
+FROM alpine:3.24 AS build-c
 ENV BUILD_PKGS="gcc g++ autoconf automake libtool make openssl-dev libtasn1-dev \
     json-glib-dev gnutls bash expect gawk socat libseccomp-dev gmp-dev \
     musl-utils autoconf-archive git json-c json-c-dev libcurl curl-dev \
     patch protobuf-dev"
 ENV PKGS="libseccomp libcurl libstdc++ libprotobuf pcre libintl glib libffi json-c json-glib"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # build libtpms, it is needed by swtpm
 WORKDIR /libtpms
@@ -31,6 +41,7 @@ RUN make -j$(nproc)
 RUN make -j$(nproc) install
 RUN cp /usr/lib/libtpms.so.* /out/usr/lib/
 RUN strip --strip-unneeded /out/usr/lib/libtpms.so.*
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register libtpms in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n libtpms -v 0.10.3-fd5b417 -l BSD-3-Clause \
     -u https://github.com/stefanberger/libtpms \
@@ -104,7 +115,7 @@ RUN rm /out/usr/lib/libprotoc.so*
 # This avoids QEMU, which is known to deadlock on go vet / go build.
 # ===========================================================================
 # hadolint ignore=DL3029
-FROM --platform=$BUILDPLATFORM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-go
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS build-go
 ARG TARGETARCH
 
 WORKDIR /vtpm-build
@@ -112,6 +123,7 @@ COPY swtpm-vtpm/src/ /vtpm-build/.
 COPY swtpm-vtpm/ /vtpm-build/.
 ARG GOPKGVERSION
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+RUN apk add go
 # hadolint ignore=SC2046
 RUN echo "Running go vet" && GOARCH=${TARGETARCH} go vet ./... && echo "Running go fmt" && \
     ERR=$(gofmt -e -l -s $(find . -name \*.go | grep -v /vendor/)) && \

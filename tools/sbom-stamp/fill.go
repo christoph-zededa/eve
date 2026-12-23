@@ -29,7 +29,7 @@ type Content struct {
 const (
 	alpine   = "Organization: Alpine Linux"
 	linuxKit = "Organization: LinuxKit"
-	// pkg/alpine/register-sbom-pkg.sh ends the description of every package
+	// pkg/sbom-tools/register-sbom-pkg.sh ends the description of every package
 	// EVE builds from source with this.
 	builtFromSource = "(built from source)"
 	// kernelPackage starts the ID of the kernel in the eve-kernel image.

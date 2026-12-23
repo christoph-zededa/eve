@@ -24,10 +24,12 @@ ARG BUILD_PKGS_BASE="build-base meson samurai pkgconf python3 py3-setuptools py3
 # Headers and libraries of the target that QEMU and liburing build against.
 ARG TARGET_DEV_PKGS="musl-dev libgcc linux-headers glib-dev pixman-dev zlib-dev gnutls-dev \
     libusb-dev zstd-dev libaio-dev bzip2-dev libcap-ng-dev attr-dev util-linux-dev dtc-dev"
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 ARG LFEDGE_EVE_UEFI_AUTO_TAG
 ARG LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG}
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+ARG EVE_ALPINE_IMAGE=alpine:3.24
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
 
 FROM lfedge/eve-uefi:${LFEDGE_EVE_UEFI_AUTO_TAG} AS uefi-build
 
@@ -36,18 +38,25 @@ FROM lfedge/eve-uefi:${LFEDGE_EVE_UEFI_AUTO_TAG} AS uefi-build
 FROM ${EVE_ALPINE_IMAGE} AS runtime
 ENV PKGS="alpine-baselayout libgcc bash musl-utils keyutils util-linux-misc \
     glib pixman gnutls libusb libaio libbz2 xz-libs zstd-libs zlib libuuid libfdt"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS build-native
 ARG BUILD_PKGS_BASE
 ARG TARGET_DEV_PKGS
-RUN BUILD_PKGS="${BUILD_PKGS_BASE} ${TARGET_DEV_PKGS}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE} ${TARGET_DEV_PKGS}
 
 # hadolint ignore=DL3006,DL3029
 FROM --platform=${BUILDPLATFORM} ${EVE_ALPINE_IMAGE} AS build-cross
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 
 # hadolint ignore=DL3029
 FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG} AS cross-compilers
@@ -57,7 +66,12 @@ FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_C
 FROM ${EVE_ALPINE_IMAGE} AS cross-compile-libs
 ARG TARGET_DEV_PKGS
 ENV PKGS=${TARGET_DEV_PKGS}
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 FROM build-cross AS build-cross-target-arm64
 ENV EVE_TARGET_ARCH=aarch64
@@ -183,6 +197,7 @@ RUN rm -rf /dist/var /dist/usr/include /dist/usr/lib/pkgconfig /dist/usr/man /di
           /dist/usr/share/qemu/opensbi-riscv32-generic-fw_dynamic.bin \
           /dist/usr/share/qemu/opensbi-riscv64-generic-fw_dynamic.bin
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 RUN register-sbom-pkg.sh -o /sbom -n liburing -v "${LIBURING_VERSION}" \
         -l "LGPL-2.1-only OR MIT" -u https://github.com/axboe/liburing && \
     register-sbom-pkg.sh -o /sbom -n qemu -v "${QEMU_RELEASE}" -l GPL-2.0-only \
@@ -192,6 +207,7 @@ RUN register-sbom-pkg.sh -o /sbom -n liburing -v "${LIBURING_VERSION}" \
 FROM runtime AS image
 COPY --from=build /dist/ /out/
 COPY --from=build /sbom/lib/apk/db/installed /qemu-sbom
+COPY --from=sbom-tools /bin/merge-sbom-db.sh /bin/
 RUN merge-sbom-db.sh -o /out/lib/apk/db/installed /out/lib/apk/db/installed /qemu-sbom && \
     rm -rf /out/var/run
 # Fail here, not at the first VM start, if a library QEMU needs is missing:

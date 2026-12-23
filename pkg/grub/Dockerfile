@@ -2,8 +2,10 @@
 # Copyright (c) 2025-2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS grub-build-base
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS grub-build-base
 ENV BUILD_PKGS="automake \
                make \
                bison \
@@ -22,7 +24,8 @@ ENV BUILD_PKGS="automake \
                bash \
                gawk \
                coreutils"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 # list of grub modules that are portable between x86_64 and aarch64
 ENV GRUB_MODULES_PORT="part_gpt fat ext2 iso9660 squash4 gzio linux acpi normal cpio crypto disk boot crc64 \
@@ -99,6 +102,7 @@ RUN case "$(uname -m)" in \
     ./grub-mkimage -O riscv64-efi -d /grub-lib/grub/riscv64-efi -o /grub-lib/BOOTRISCV64.EFI -p /EFI/BOOT ${GRUB_MODULES_PORT} ${GRUB_MODULES} ;;\
   esac
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register grub in the APK DB, mandatory for it to be included in the SBOM.
 # The DB is a new one in /sbom-out: the one in /out lists the Alpine base
 # packages, which this image does not ship.

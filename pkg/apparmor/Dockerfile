@@ -16,17 +16,25 @@ ARG BUILD_PKGS_BASE="linux-headers musl-dev musl-utils git gcc g++ \
 # Headers and libraries of the target that libapparmor and the parser build
 # against.
 ARG TARGET_DEV_PKGS="musl-dev musl-libintl libgcc linux-headers"
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 ARG LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG}
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+ARG EVE_ALPINE_IMAGE=alpine:3.24
 ARG APPARMOR_VERSION=4.1.3
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
 
 # The base the parser runs on.
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS runtime
 ARG APPARMOR_VERSION
 ENV PKGS=alpine-baselayout
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register apparmor in the APK DB, mandatory for it to be included in the
 # SBOM. It is registered here, as the target, for the record to carry the
 # target's architecture.
@@ -37,12 +45,14 @@ RUN register-sbom-pkg.sh -n apparmor -v "${APPARMOR_VERSION}" -l GPL-2.0-only \
 FROM ${EVE_ALPINE_IMAGE} AS build-native
 ARG BUILD_PKGS_BASE
 ARG TARGET_DEV_PKGS
-RUN BUILD_PKGS="${BUILD_PKGS_BASE} ${TARGET_DEV_PKGS}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE} ${TARGET_DEV_PKGS}
 
 # hadolint ignore=DL3006,DL3029
 FROM --platform=${BUILDPLATFORM} ${EVE_ALPINE_IMAGE} AS build-cross
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 
 # hadolint ignore=DL3029
 FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG} AS cross-compilers
@@ -52,7 +62,12 @@ FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_C
 FROM ${EVE_ALPINE_IMAGE} AS cross-compile-libs
 ARG TARGET_DEV_PKGS
 ENV PKGS=${TARGET_DEV_PKGS}
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 FROM build-cross AS build-cross-target-arm64
 ENV EVE_TARGET_ARCH=aarch64

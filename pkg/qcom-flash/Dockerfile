@@ -15,13 +15,22 @@
 # partitions/eve-lun0.yaml). It adds the board's files and EVE's partition
 # images (ESP, rootfs, config) and produces the directory to flash with qdl.
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
 # qcom-ptool needs PyYAML and jsonschema, at build time (base layouts) and when
 # the bundle is made (GPT generation)
 ENV BUILD_PKGS="python3 py3-jsonschema py3-yaml unzip"
 ENV PKGS="coreutils dosfstools mtools python3 py3-jsonschema py3-yaml squashfs-tools"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
@@ -88,6 +97,7 @@ COPY make-qcomflash trim-image /out/usr/bin/
 RUN echo "mtools_skip_check=1" >> /out/etc/mtools.conf && \
     mkdir -p /out/parts /out/out
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register the downloaded components in the APK DB, mandatory for them to be
 # included in the SBOM.
 RUN register-sbom-pkg.sh -n qcs8300-bootbinaries -v "${BOOTBIN_VER}" -l proprietary -u "${FW_URL}/QCS8300_bootbinaries.1.0" -o /out && \

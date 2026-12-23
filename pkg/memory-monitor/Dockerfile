@@ -1,11 +1,15 @@
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS memory-monitor-build
+FROM alpine:3.24 AS memory-monitor-build
 
 ENV BUILD_PKGS gcc musl-dev make linux-headers cmake build-base
-ENV PKGS alpine-baselayout curl strace
-ENV PKGS_arm64 procps
-ENV PKGS_amd64 procps
-RUN eve-alpine-deploy.sh
+ENV PKGS alpine-baselayout curl strace procps
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 COPY . /root/memory-monitor
 
@@ -16,7 +20,7 @@ RUN chmod +x /root/memory-monitor/dist/memory-monitor-handler.sh
 
 FROM scratch
 WORKDIR /
-# Create base Linux layout, copying from /out (produced by eve-alpine-deploy.sh)
+# Create base Linux layout, copying from /out (installed by the apk add above)
 COPY --from=memory-monitor-build /out/ /
 # Copy all the memory-monitor artifacts
 COPY --from=memory-monitor-build /root/memory-monitor/dist/memory-monitor /sbin/

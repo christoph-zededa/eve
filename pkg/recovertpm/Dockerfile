@@ -1,9 +1,8 @@
 # Copyright (c) 2023 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # hadolint ignore=DL3029
-FROM --platform=$BUILDPLATFORM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS build
 ARG TARGETARCH
 
 # build the tpm-recovery tool
@@ -12,6 +11,7 @@ COPY src/ recover-tpm/
 
 WORKDIR /recover-tpm
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+RUN apk add go
 # hadolint ignore=SC2046
 RUN echo "Running go vet" && GOARCH=${TARGETARCH} go vet ./... && echo "Running go fmt" && \
     ERR=$(gofmt -e -l -s $(find . -name \*.go | grep -v /vendor/)) && \

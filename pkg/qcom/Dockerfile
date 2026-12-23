@@ -11,10 +11,13 @@
 # the kernel (CONFIG_QRTR and CONFIG_QCOM_PD_MAPPER), as in the BSP, so the
 # userspace qrtr-ns and pd-mapper are intentionally not shipped.
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
 ENV BUILD_PKGS="autoconf automake build-base bsd-compat-headers eudev-dev git glib-dev libbsd-dev libtool linux-headers meson pkgconf yaml-dev zstd-dev"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 # Staging directory: only what is installed here ends up in the final image
 ENV STAGE=/qcom-out
@@ -121,9 +124,10 @@ RUN find "${STAGE}" -type f \( -perm -u+x -o -name '*.so*' \) -exec ldd {} \; 2>
 # user PD on that board.
 # Separate stage: these are Hexagon (DSP) binaries, nothing to build, and they
 # must not go through the ldd/strip step of the build stage.
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS dsp-binaries
+FROM alpine:3.24 AS dsp-binaries
 ENV BUILD_PKGS="coreutils patch"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ENV DSP_BINARIES_VERSION=20260910
 ENV DSP_BINARIES_REV=bbb0e6b59143e052dbf26b371ee239ab4b0881b0
@@ -156,9 +160,10 @@ RUN dangling=$(find -L "${DSP_DIR}" -type l) && \
 # /usr/lib/aarch64-linux-gnu, so they need glibc >= 2.38 in the container.
 # Pinned on snapshot.debian.org, which keeps every package version. Only arm64
 # devices use them, other architectures get nothing.
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS fastrpc-glibc-arm64
+FROM alpine:3.24 AS fastrpc-glibc-arm64
 ENV BUILD_PKGS="dpkg xz"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ENV DEBIAN_SNAPSHOT=https://snapshot.debian.org/archive/debian/20261120T000000Z
 # ADD, not COPY: the downloads are recorded in the SBOM
@@ -178,6 +183,7 @@ RUN printf '%s  %s\n' \
         6827c1b3ad8dcbf3478803f9150359433e3376a3bde01c4503888a22eb3924e3 libbsd0_0.12.2-2_arm64.deb \
         772e86842fd3fa1816a0cfee4833a73996aaa550461491543b886b9c8f999052 'libmd0_1.1.0-2+b1_arm64.deb' | \
         sha256sum -c
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # A plain loop (not in an && list), so that any failing command stops the build
 RUN mkdir -p "${OUT}/lib" /sbom-out /x ; \
     for deb in *.deb; do \
@@ -203,7 +209,7 @@ RUN mkdir -p "${OUT}/lib" /sbom-out /x ; \
     done ; \
     ls -l "${OUT}" "${OUT}/lib"
 
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS fastrpc-glibc-amd64
+FROM alpine:3.24 AS fastrpc-glibc-amd64
 RUN mkdir -p /glibc-out /sbom-out/lib/apk/db && touch /sbom-out/lib/apk/db/installed
 
 FROM fastrpc-glibc-amd64 AS fastrpc-glibc-riscv64

@@ -72,8 +72,14 @@ Either:
        RUN register-sbom-pkg.sh \\
            -n <name> -v <version> -l <SPDX-license> -u <upstream-url>
 
-     See pkg/alpine/register-sbom-pkg.sh for the full interface, and
-     pkg/dnsmasq/Dockerfile for a typical example.
+     The script comes from the eve-sbom-tools image: declare
+     ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG and
+     FROM lfedge/eve-sbom-tools:\${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+     once, then COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/ in the
+     stage that calls it.
+
+     See pkg/sbom-tools/register-sbom-pkg.sh for the full interface, and
+     pkg/vtpm/Dockerfile for a typical example.
 
   2. If the Dockerfile legitimately does not need a registration (e.g., the
      fetched artifact is a build-time toolchain that never reaches the final

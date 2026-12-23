@@ -1,9 +1,9 @@
 # Copyright (c) 2023 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
-ENV BUILD_PKGS gcc musl-dev linux-headers
-RUN eve-alpine-deploy.sh
+FROM alpine:3.24 AS build
+ENV BUILD_PKGS gcc go musl-dev linux-headers
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 ENV GOPATH=/go PATH=$PATH:/go/bin
 
@@ -12,7 +12,9 @@ ENV CGO_CFLAGS_ALLOW=(-mrdrnd|-mrdseed)
 ARG GOPKGVERSION
 
 COPY cmd/rngd/ /go/src/rngd/
-RUN GO111MODULE=auto REQUIRE_CGO=1 ldflags="-X main.Version=${GOPKGVERSION}" go-compile.sh /go/src/rngd
+RUN GO111MODULE=auto REQUIRE_CGO=1 go vet /go/src/rngd
+RUN GO111MODULE=auto REQUIRE_CGO=1 go test /go/src/rngd
+RUN GO111MODULE=auto REQUIRE_CGO=1 go install -buildmode pie -ldflags "-s -w -X main.Version=${GOPKGVERSION} -extldflags \"-fno-PIC -static\"" /go/src/rngd
 
 FROM scratch
 ENTRYPOINT []

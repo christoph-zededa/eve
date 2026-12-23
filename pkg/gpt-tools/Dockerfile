@@ -1,18 +1,21 @@
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
 ENV BUILD_PKGS="gcc make file patch libc-dev linux-headers openssl-dev g++ tar coreutils"
 # util-linux-static on riscv64 is broken; we build libuuid from source instead (see below).
 ENV BUILD_PKGS_amd64="util-linux-static util-linux-dev"
 ENV BUILD_PKGS_arm64="util-linux-static util-linux-dev"
 ENV BUILD_PKGS_riscv64="sqlite-dev"
-RUN eve-alpine-deploy.sh
+ARG TARGETARCH
+# hadolint ignore=DL3018
+RUN eval "apk add --no-cache \$BUILD_PKGS \$BUILD_PKGS_${TARGETARCH}" && mkdir /out
 
 ENV POPT_VERSION=1.16
 ENV GPTFDISK_VERSION=1.0.3
 ENV VBOOT_REPO=https://github.com/coreboot/vboot.git
 ENV VBOOT_COMMIT=ed6cb4054134efdd67215d9504f501cd36030d6a
 
-ARG TARGETARCH
 ADD https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.tar.gz /tmp/ul.tar.gz
 RUN if [ "${TARGETARCH}" = "riscv64" ]; then \
       tar -xzf /tmp/ul.tar.gz -C /tmp/ && \
@@ -24,6 +27,7 @@ RUN if [ "${TARGETARCH}" = "riscv64" ]; then \
       cp libuuid/src/uuid.h /usr/include/uuid/uuid.h; \
     fi
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register util-linux in the APK DB, mandatory for it to be included in the SBOM.
 # The DB is a new one in /sbom-out: the one in /out lists the Alpine base
 # packages, which this image does not ship.

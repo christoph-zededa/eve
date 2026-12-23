@@ -4,18 +4,20 @@
 # Dockerfile to build pillar
 
 # use the same set of packages for simplicity
-ARG BUILD_PKGS_BASE="git gcc linux-headers libc-dev make linux-pam-dev m4 findutils util-linux make patch \
+ARG BUILD_PKGS_BASE="git gcc go linux-headers libc-dev make linux-pam-dev m4 findutils util-linux make patch \
                      libintl libuuid libtirpc libblkid libcrypto3 zlib tar"
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 ARG LFEDGE_EVE_UEFI_AUTO_TAG
 ARG LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG
 ARG LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG
 ARG LFEDGE_EVE_FSCRYPT_AUTO_TAG
 ARG LFEDGE_EVE_GPT_TOOLS_AUTO_TAG
 ARG LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
 # we use the same image in several places
-ARG EVE_ALPINE_IMAGE=lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG}
+ARG EVE_ALPINE_IMAGE=alpine:3.24
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
 
 FROM lfedge/eve-uefi:${LFEDGE_EVE_UEFI_AUTO_TAG} AS uefi-build
 FROM lfedge/eve-dom0-ztools:${LFEDGE_EVE_DOM0_ZTOOLS_AUTO_TAG}  AS zfs
@@ -35,7 +37,8 @@ RUN while read -r x; do \
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS initrd-build
 ENV BUILD_PKGS="mkinitfs gcc musl-dev e2fsprogs chrony agetty"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 RUN rm -f /sbin/poweroff /etc/mkinitfs/features.d/base.files
 COPY initrd/base.files /etc/mkinitfs/features.d/base.files
 COPY initrd/init-initrd initrd/mount_disk.sh initrd/udhcpc_script.sh /
@@ -51,13 +54,15 @@ RUN mkinitfs -n -F base -i /init-initrd -o /runx-initrd
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS build-native
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 ENV CGO_CFLAGS="-Dfstat64=fstat -Dstat64=stat"
 
 # hadolint ignore=DL3006,DL3029
 FROM --platform=${BUILDPLATFORM} ${EVE_ALPINE_IMAGE} AS build-cross
 ARG BUILD_PKGS_BASE
-RUN BUILD_PKGS="${BUILD_PKGS_BASE}" eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache ${BUILD_PKGS_BASE}
 
 # hadolint ignore=DL3029
 FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_COMPILERS_AUTO_TAG} AS cross-compilers
@@ -66,7 +71,12 @@ FROM --platform=${BUILDPLATFORM} lfedge/eve-cross-compilers:${LFEDGE_EVE_CROSS_C
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS cross-compile-libs
 ENV PKGS musl-dev libgcc libintl libuuid libtirpc libblkid linux-headers
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 # we need zfs files during build
 COPY --from=zfs / /
 
@@ -185,7 +195,12 @@ FROM lfedge/eve-storage-resizer:${LFEDGE_EVE_STORAGE_RESIZER_AUTO_TAG} AS storag
 # hadolint ignore=DL3006
 FROM ${EVE_ALPINE_IMAGE} AS dhcpcd-bin
 ENV PKGS dhcpcd
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # collector collects everything together and then does any processing like stripping binaries.
 # We use this interim "collector" so that we can do processing.
@@ -196,7 +211,14 @@ ENV PKGS alpine-baselayout musl-utils libtasn1-progs pciutils yajl xz bash iptab
     coreutils dmidecode libbz2 libuuid ipset curl radvd ethtool util-linux e2fsprogs libcrypto3 xorriso \
     qemu-img jq e2fsprogs-extra keyutils ca-certificates ip6tables-openrc iptables-openrc ipset-openrc hdparm \
     libintl libtirpc libblkid zlib rsync chrony wireless-tools wpa_supplicant dnsmasq
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # Snapshot collector's own apk DB (alpine PKGS installed above) before the
 # cross-stage COPY instructions below would overwrite /out/lib/apk/db/installed.
@@ -257,6 +279,7 @@ COPY --from=fscrypt /lib/apk/db/installed /tmp/apk-fscrypt.installed
 COPY --from=gpttools /lib/apk/db/installed /tmp/apk-gpttools.installed
 COPY --from=uefi-build /lib/apk/db/installed /tmp/apk-uefi.installed
 COPY --from=dhcpcd-bin /out/lib/apk/db/installed /tmp/apk-dhcpcd.installed
+COPY --from=sbom-tools /bin/merge-sbom-db.sh /bin/
 RUN merge-sbom-db.sh -o /out/lib/apk/db/installed \
         /tmp/apk-collector.installed \
         /tmp/apk-zfs.installed \

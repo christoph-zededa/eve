@@ -1,8 +1,7 @@
 # Copyright (c) 2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # hadolint ignore=DL3029
-FROM --platform=$BUILDPLATFORM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS build
 ARG TARGETARCH
 
 COPY *.go     /storage-resizer/
@@ -15,6 +14,7 @@ WORKDIR /storage-resizer
 
 ENV CGO_ENABLED=0
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+RUN apk add go
 # hadolint ignore=SC2046
 RUN echo "Running go vet" && GOARCH=${TARGETARCH} go vet -mod=vendor ./... && echo "Running go fmt" && \
     ERR=$(gofmt -e -l -s $(find . -name \*.go | grep -v /vendor/)) && \

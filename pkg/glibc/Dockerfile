@@ -3,11 +3,13 @@
 # Copyright (c) 2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # ubuntu:24.04 already has libc6 and libgcc-s1 installed as part of the
 # base image, so there is nothing to apt-get install here -- we only
 # harvest the files that are already present. That makes the image the
 # version pin, hence the digest: the tag moves with every Ubuntu point update.
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 FROM ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55 AS build-harvest
 
 RUN set -eu; \
@@ -77,12 +79,13 @@ FROM build-empty AS build-riscv64
 # hadolint ignore=DL3006
 FROM build-${TARGETARCH} AS build
 
-# register-sbom-pkg.sh needs apk, so registration runs in eve-alpine rather
+# register-sbom-pkg.sh needs apk, so registration runs in an Alpine stage rather
 # than in the Ubuntu stage that knows the versions; pkgs.tsv carries them over.
 # The init-only call guarantees the DB file exists on architectures that
 # register nothing.
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS sbom
+FROM alpine:3.24 AS sbom
 COPY --from=build /sbom/pkgs.tsv /pkgs.tsv
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 RUN register-sbom-pkg.sh -o /sbom-out && \
     tab="$(printf '\t')" && \
     while IFS="$tab" read -r name ver lic url; do \

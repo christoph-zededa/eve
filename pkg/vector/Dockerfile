@@ -20,8 +20,10 @@ transforms-throttle,\
 sinks-socket,\
 sources-prometheus-scrape,\
 sinks-prometheus'
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # hadolint ignore=DL3006
 FROM --platform=$BUILDPLATFORM ${RUST_VERSION} AS toolchain-base
 ARG TARGETARCH
@@ -68,10 +70,16 @@ RUN SOURCE_DATE_EPOCH=$(cat /source-date-epoch) cargo build --release $VECTOR_FE
 RUN cargo sbom > sbom.spdx.json
 RUN cp "/app/target/$CARGO_BUILD_TARGET/release/vector" /app/target/
 
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS runtime
+FROM alpine:3.24 AS runtime
 ENV PKGS="inotify-tools"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register vector in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n vector -v 0.54.0 -l MPL-2.0 -u https://github.com/vectordotdev/vector
 

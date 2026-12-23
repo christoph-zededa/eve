@@ -4,12 +4,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ARG PLATFORM=generic
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-base
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build-base
 ENV BUILD_PKGS="autoconf automake bash build-base coreutils gettext git glib-dev libtool libmd-dev m4 ncurses-dev tar xz-dev yq zstd-dev dpkg"
 
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 # Set EVE_PLATFORM
 ARG PLATFORM
@@ -116,6 +119,7 @@ RUN mkdir -p /ldconfig-bin && \
     dpkg -x /libc-bin_2.31-0ubuntu9_arm64.deb /ldconfig && \
     cp /ldconfig/sbin/ldconfig.real /ldconfig-bin/ldconfig-glibc
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register source-built / downloaded NVIDIA components in the APK DB, mandatory
 # for them to be included in the SBOM.
 RUN case "${NVIDIA_VER}" in \
@@ -228,9 +232,11 @@ CMD []
 # /opt/vendor/nvidia; buildkit builds only the stages the selected platform
 # reaches, so neither pipeline runs for the other.
 # ---------------------------------------------------------------------------
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS dgpu-base
+FROM alpine:3.24 AS dgpu-base
 ENV BUILD_PKGS="dpkg tar zstd"
-RUN eve-alpine-deploy.sh && \
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS && \
     mkdir -p /staging/opt /staging/etc && \
     register-sbom-pkg.sh -o /sbom-out
 

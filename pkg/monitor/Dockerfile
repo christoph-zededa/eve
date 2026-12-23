@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ARG RUST_VERSION=lfedge/eve-rust:1.93.1-2
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # RUST_VERSION carries an explicit tag by default
 # hadolint ignore=DL3006
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 FROM --platform=$BUILDPLATFORM ${RUST_VERSION} AS toolchain-base
 ARG TARGETARCH
 
@@ -54,14 +57,20 @@ RUN cp "/app/target/$CARGO_BUILD_TARGET/release/monitor" /app/target/
 RUN awk -F'"' '/^version = / {print $2; exit}' Cargo.toml > /app/monitor-version.txt
 
 
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS runtime
+FROM alpine:3.24 AS runtime
 ENV PKGS="kbd pciutils usbutils"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # Register the monitor TUI in the APK DB (mandatory for SBOM inclusion). The
 # version comes from the crate manifest (Cargo.toml) — the single source of
 # truth now that the source is colocated and no longer pulled by git tag.
 COPY --from=builder /app/monitor-version.txt /tmp/monitor-version
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 RUN register-sbom-pkg.sh -n eve-monitor-rs -v "$(cat /tmp/monitor-version)" -l Apache-2.0 -u https://github.com/lf-edge/eve/tree/master/pkg/monitor
 
 FROM scratch

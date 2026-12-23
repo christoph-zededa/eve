@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile-upstream:1.5.0-rc2-labs
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # sriov-cni upstream image is used only as a source of the prebuilt sriov
 # binary; we copy it into our final image at build time so we don't need a
 # DaemonSet at runtime just to stage the binary on each node.  Pinned by
@@ -8,7 +10,7 @@ ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # previous DaemonSet's nodeSelector.
 #
 # Declare this stage BEFORE `build` so all the build-stage RUN/COPY commands
-# below (eve-alpine-deploy, etcdctl, eve-bridge, etc.) execute inside `build`
+# below (apk add, etcdctl, eve-bridge, etc.) execute inside `build`
 # and not inside this passthrough stage — otherwise the COPY --from=sriov-cni-bin
 # below ends up referencing the stage it's running in (circular dependency).
 #
@@ -20,13 +22,18 @@ ARG LFEDGE_EVE_ALPINE_AUTO_TAG
 # hadolint ignore=DL3029
 FROM --platform=linux/amd64 ghcr.io/k8snetworkplumbingwg/sriov-cni@sha256:fce504e683275ab59215065ddf6433ca80d1b4b53f0d4b0cdf037da6701c7cb4 AS sriov-cni-bin
 
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM alpine:3.24 AS build
 
 ARG TARGETARCH
 ENV PKGS="alpine-baselayout musl-utils iproute2 iptables curl openrc \
          open-iscsi libvirt libvirt-client util-linux grep findutils jq \
          cni-plugins nfs-utils inotify-tools sqlite"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 ENV ETCDCTL_VERSION=v3.5.5
 ADD https://github.com/etcd-io/etcd/releases/download/${ETCDCTL_VERSION}/etcd-${ETCDCTL_VERSION}-linux-${TARGETARCH}.tar.gz /tmp/etcd.tar.gz
@@ -37,6 +44,7 @@ RUN mkdir -p /out/usr/bin /tmp/etcdtmp && \
     rm -rf /tmp/etcd.tar.gz /tmp/etcdtmp
 COPY --from=sriov-cni-bin /usr/bin/sriov /out/usr/bin/sriov
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register etcdctl in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n etcdctl -v "${ETCDCTL_VERSION}" -l Apache-2.0 -u https://github.com/etcd-io/etcd
 

@@ -183,22 +183,6 @@ func TestDockerfileImagesForEVEPackages(t *testing.T) {
 	}
 }
 
-func TestDockerfileImagesForEVEAlpine(t *testing.T) {
-	got, err := dockerfileImagesFromPath("../../pkg/alpine/Dockerfile", nil)
-	if err != nil {
-		t.Skip("not inside an EVE checkout")
-	}
-	// the pinned cache-build FROM keeps its tag; the dependency's FROM uses an
-	// unset *_AUTO_TAG ARG, which leaves the name without a tag
-	want := []string{
-		"lfedge/eve-alpine:8c9af5568049068f10bc630065793c15d52fa931",
-		"lfedge/eve-alpine-base",
-	}
-	if got := imageNames(got); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-}
-
 // pkg/fw selects its build stage through ARG PLATFORM, so the stage name must
 // never surface as an image, whatever the platform.
 func TestDockerfileImagesForEVEFirmwareSelectsStageByArg(t *testing.T) {
@@ -212,8 +196,8 @@ func TestDockerfileImagesForEVEFirmwareSelectsStageByArg(t *testing.T) {
 			t.Fatalf("PLATFORM=%s: no images", platform)
 		}
 		for _, name := range names {
-			if name != "lfedge/eve-alpine" {
-				t.Fatalf("PLATFORM=%s: got %v, want only lfedge/eve-alpine", platform, names)
+			if name != "alpine:3.24" {
+				t.Fatalf("PLATFORM=%s: got %v, want only alpine:3.24", platform, names)
 			}
 		}
 	}

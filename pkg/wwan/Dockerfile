@@ -3,11 +3,20 @@
 # Copyright (c) 2023-2025 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
-ENV BUILD_PKGS meson ninja git libc-dev glib-dev make gcc udev dbus-dev libgudev-dev
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
+ENV BUILD_PKGS meson ninja git go libc-dev glib-dev make gcc udev dbus-dev libgudev-dev
 ENV PKGS alpine-baselayout dbus glib kmod kmod-dev libgudev
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 ENV MM_VERSION=1.22.0
 ENV LIBMBIM_VERSION=1.30.0
@@ -23,6 +32,7 @@ RUN meson build --buildtype=release --prefix=/usr --sysconfdir=/etc --libdir=/us
     ninja -C build && \
     ninja -C build install
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register libqrtr-glib in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n libqrtr-glib -v "${LIBQRTR_VERSION}" -l LGPL-2.1-only -u https://github.com/linux-mobile-broadband/libqrtr-glib
 

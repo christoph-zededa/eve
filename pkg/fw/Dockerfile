@@ -1,13 +1,16 @@
 # syntax=docker/dockerfile-upstream:1.5.0-rc2-labs
 ARG PLATFORM=generic
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-base
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build-base
 
 ARG TARGETARCH
 
 ENV BUILD_PKGS="tar make binutils zstd rdfind coreutils findutils"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 ENV WIRELESS_REGDB_VERSION=2024.01.23
 ENV WIRELESS_REGDB_REPO=https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/wireless-regdb
@@ -122,6 +125,7 @@ ADD ${RPI_BT_FIRMWARE_URL}/${RPI_BT_FIRMWARE_VERSION}/broadcom/BCM4345C5.hcd .
 ENV HAILO_FW_VERSION=4.24.0
 ADD https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo8/${HAILO_FW_VERSION}/FW/hailo8_fw.${HAILO_FW_VERSION}.bin /lib/firmware/hailo/hailo8_fw.bin
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register firmware packages in the APK DB, mandatory for them to be included in the SBOM.
 RUN register-sbom-pkg.sh -n wireless-regdb -v "${WIRELESS_REGDB_VERSION}" -l ISC -u https://wireless.wiki.kernel.org/en/developers/regulatory/wireless-regdb -o /sbom-out
 RUN register-sbom-pkg.sh -n linux-firmware -v "${LINUX_FIRMWARE_VERSION}" -l GPL-2.0-only -u https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git -o /sbom-out
@@ -163,7 +167,8 @@ RUN mkdir -p /fw-listed && \
 # This stage is only used by compactor-qcom-qli, other platforms don't build it.
 FROM build-base AS qcom-firmware
 ENV BUILD_PKGS="tar xz coreutils"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 ENV QCOM_LINUX_FIRMWARE_VERSION=20260910
@@ -217,21 +222,24 @@ RUN dangling=$(find -L /qcom-firmware -type l) && \
     { [ -z "$dangling" ] || { echo "dangling symlinks: $dangling" >&2; exit 1; }; } && \
     find /qcom-firmware -type f | wc -l && du -sh /qcom-firmware
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 RUN register-sbom-pkg.sh -n linux-firmware-qcom -v "${QCOM_LINUX_FIRMWARE_VERSION}" -l proprietary -u https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git -o /sbom-out && \
     register-sbom-pkg.sh -n camxfirmware-lemans -v "${CAMX_FW_VERSION}" -l proprietary -u "${CAMX_FW_URL}" -o /sbom-out && \
     register-sbom-pkg.sh -n tc956x-firmware -v "${TC956X_FW_VERSION}" -l MIT -u https://github.com/TC956X/TC9564_Firmware -o /sbom-out
 
 # generate initrd for Intel's and AMD's microcode
 # it makes sense only for x86_64 platform
-FROM --platform=${TARGETPLATFORM} lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS ucode-build-common
+FROM --platform=${TARGETPLATFORM} alpine:3.24 AS ucode-build-common
 RUN mkdir -p /boot /tmp/ucode/intel /tmp/ucode/amd /usr/share/licenses/ucode
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Ensure /sbom-out/lib/apk/db/installed exists for all archs so the COPY in
 # compactor-common works even when no ucode registrations run (arm64/riscv64).
 RUN register-sbom-pkg.sh -o /sbom-out
 
 FROM ucode-build-common AS ucode-build-amd64
 ENV BUILD_PKGS=iucode-tool
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 # build intel microcode
 ENV INTEL_UCODE_VERSION=20260812
@@ -271,9 +279,10 @@ FROM ucode-build-common AS ucode-build-arm64
 FROM ucode-build-common AS ucode-build-riscv64
 FROM ucode-build-${TARGETARCH} AS ucode-build
 
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS compactor-base
+FROM alpine:3.24 AS compactor-base
 ENTRYPOINT []
 WORKDIR /
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Reset the APK DB so the final image only reports source-built/firmware packages
 RUN rm -f /lib/apk/db/installed && register-sbom-pkg.sh -o /
 COPY --from=build /sbom-out/lib/apk/db/installed /tmp/sbom-fw

@@ -3,15 +3,17 @@
 # Copyright (c) 2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build-arm64
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build-arm64
 
 ARG BUILD_PKGS="bash binutils-dev bsd-compat-headers build-base bc bison \
   cmake flex openssl-dev util-linux-dev linux-headers swig git gnutls-dev \
   perl python3 python3-dev py3-setuptools py3-pycryptodome py3-elftools pkgconfig"
 
-# hadolint ignore=DL3006
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3006,DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 ENV OPTEE_CLIENT_VERSION=4.9.0
 ADD https://github.com/OP-TEE/optee_client.git#${OPTEE_CLIENT_VERSION} /optee_client
@@ -23,6 +25,7 @@ RUN cmake -DCMAKE_INSTALL_PREFIX=/build/usr && \
       make -j "$(getconf _NPROCESSORS_ONLN)" && \
       make install
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register optee_client in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n optee_client -v "${OPTEE_CLIENT_VERSION}" -l BSD-2-Clause -u https://github.com/OP-TEE/optee_client
 

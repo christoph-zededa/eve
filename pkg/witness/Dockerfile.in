@@ -3,6 +3,10 @@
 # Copyright (c) 2026 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
 #
+
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # pkg/witness ships the same kube-init binary as pkg/kube, told by the
 # role file below which of the two it is. Lifting it from that image
 # rather than rebuilding keeps the two roles on identical code: they
@@ -15,13 +19,18 @@
 # hadolint ignore=DL3006
 FROM KUBE_TAG AS kube
 
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build
+FROM alpine:3.24 AS build
 ARG TARGETARCH
 # iproute2 is not used by the witness itself; it is there because this
 # container has a network namespace of its own, and diagnosing what NIM
 # put in it from anywhere else is guesswork.
 ENV PKGS="alpine-baselayout musl-utils iproute2"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 # etcdctl drives the membership calls the witness makes: confirming it
 # has become a voting member, and removing itself when it stops being
@@ -35,6 +44,7 @@ RUN mkdir -p /out/usr/bin /tmp/etcdtmp && \
     chmod +x /out/usr/bin/etcdctl && \
     rm -rf /tmp/etcd.tar.gz /tmp/etcdtmp
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register etcdctl in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n etcdctl -v "${ETCDCTL_VERSION}" -l Apache-2.0 -u https://github.com/etcd-io/etcd
 

@@ -2,12 +2,22 @@
 
 # Copyright (c) 2024 Zededa, Inc.
 # SPDX-License-Identifier: Apache-2.0
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
+FROM alpine:3.24 AS build
 
 ENV BUILD_PKGS libbpf-dev make gcc g++ git perl linux-headers musl-dev cmake elfutils-dev llvm18-libs llvm18-dev llvm18-gtest llvm18-static cereal flex bison clang18-extra-tools clang18-dev clang18-static pahole gtest-dev bash py3-setuptools zip zlib-dev
 
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools
 
 RUN ln -s /usr/lib/cmake/clang18 /usr/lib/cmake/clang
 
@@ -15,6 +25,7 @@ RUN ln -s /usr/lib/cmake/clang18 /usr/lib/cmake/clang
 WORKDIR /usr/src
 # bcc compilation process needs .git directory
 ADD https://github.com/iovisor/bcc.git#v0.30.0 /usr/src/bcc
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 RUN register-sbom-pkg.sh -n bcc -v 0.30.0 -l Apache-2.0 -u https://github.com/iovisor/bcc
 RUN mkdir /usr/src/bcc/build
 WORKDIR /usr/src/bcc/build

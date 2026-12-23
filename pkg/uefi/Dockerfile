@@ -1,4 +1,8 @@
 # syntax=docker/dockerfile-upstream:1.5.0-rc2-labs
+
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # Instructions for this package are taken from:
 #   https://wiki.ubuntu.com/UEFI/EDK2
 #   https://wiki.linaro.org/LEG/UEFIforQEMU
@@ -10,12 +14,13 @@
 #   git clone https://git.linaro.org/uefi/uefi-tools.git
 #   ./uefi-tools/edk2-build.sh -b DEBUG -b RELEASE all
 #
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM alpine:3.24 AS build
 ENV BUILD_PKGS make gcc g++ python3 libuuid nasm util-linux-dev bash git util-linux patch
 ENV BUILD_PKGS_amd64 iasl
 ENV BUILD_PKGS_arm64 iasl
-RUN eve-alpine-deploy.sh
+ARG TARGETARCH
+# hadolint ignore=DL3018
+RUN eval "apk add --no-cache \$BUILD_PKGS \$BUILD_PKGS_${TARGETARCH}"
 
 COPY edk2-patches /edk2-patches
 COPY vfioigd-patches /vfioigd-patches
@@ -98,6 +103,7 @@ RUN case $(uname -m) in \
         ;; \
     esac
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register source-built UEFI components in the APK DB, mandatory for them to be included in the SBOM.
 RUN case "$(uname -m)" in \
         x86_64)  register-sbom-pkg.sh -n edk2 -v "${EDK_VERSION}" -l BSD-2-Clause-Patent -u https://github.com/tianocore/edk2 -o /sbom-out && \

@@ -1,6 +1,7 @@
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-base
-ENV BUILD_PKGS="abuild curl tar make linux-headers patch g++ git gcc ncurses-dev autoconf file sudo scdoc lua5.3-lzlib lua5.3"
-RUN eve-alpine-deploy.sh
+FROM alpine:3.24 AS build-base
+ENV BUILD_PKGS="abuild bison curl flex tar make linux-headers patch g++ git gcc ncurses-dev autoconf file sudo scdoc texinfo lua5.3-lzlib lua5.3 zlib-dev"
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 ENV ALPINE_VERSION=3.24.4
 ENV APORTS=/home/builder/aports
@@ -37,13 +38,13 @@ ADD --chown=builder:abuild https://distfiles.alpinelinux.org/distfiles/v3.24/mus
 RUN sudo chmod a+r /var/cache/distfiles/*
 
 # do not unpack files
-RUN [ "riscv64" = "${EVE_BUILD_ARCH}" ] || sh ./scripts/bootstrap.sh "riscv64"
-RUN [ "aarch64" = "${EVE_BUILD_ARCH}" ] || sh -x ./scripts/bootstrap.sh "aarch64"
-RUN [ "armhf" = "${EVE_BUILD_ARCH}" ] || PATH=/tmp/armhf/bin:$PATH sh -x ./scripts/bootstrap.sh "armhf"
-RUN [ "x86_64" = "${EVE_BUILD_ARCH}" ] || sh -x ./scripts/bootstrap.sh "x86_64"
+RUN [ "riscv64" = "$(apk --print-arch)" ] || sh ./scripts/bootstrap.sh "riscv64"
+RUN [ "aarch64" = "$(apk --print-arch)" ] || sh -x ./scripts/bootstrap.sh "aarch64"
+RUN [ "armhf" = "$(apk --print-arch)" ] || PATH=/tmp/armhf/bin:$PATH sh -x ./scripts/bootstrap.sh "armhf"
+RUN [ "x86_64" = "$(apk --print-arch)" ] || sh -x ./scripts/bootstrap.sh "x86_64"
 
-RUN rm -rf /home/builder/packages/main/"${EVE_BUILD_ARCH}"/gcc-pass2*
-RUN cp -r /home/builder/packages/main/"${EVE_BUILD_ARCH}" /packages/
+RUN rm -rf /home/builder/packages/main/"$(apk --print-arch)"/gcc-pass2*
+RUN cp -r /home/builder/packages/main/"$(apk --print-arch)" /packages/
 
 FROM build-base AS build-amd64
 FROM build-base AS build-arm64
@@ -51,7 +52,7 @@ FROM build-base AS build-armhf
 # we do not support cross-compilers for riscv64 host
 # as gcc-gnat is not available on riscv64
 # we cannot build cross-compilers without additional patches
-FROM lfedge/eve-alpine:baaf760745e9195ab7785673983a7d9d51586166 AS build-riscv64
+FROM alpine:3.24 AS build-riscv64
 
 # hadolint ignore=DL3006
 FROM build-${TARGETARCH} AS build

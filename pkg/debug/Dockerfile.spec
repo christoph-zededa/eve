@@ -1,8 +1,9 @@
-FROM lfedge/eve-alpine:47d267f35e4832f639bf65bbe8a2e7b2f31e3e36
+FROM alpine:3.24
 
 ENV BUILD_PKGS="jq pciutils usbutils lsblk"
 
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
 
 WORKDIR /usr/bin
 COPY spec.sh .

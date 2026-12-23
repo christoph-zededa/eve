@@ -137,7 +137,7 @@ func TestBuildOrderForEVEPackages(t *testing.T) {
 		}
 		return i
 	}
-	if !(pos("lfedge/eve-alpine-base") < pos("lfedge/eve-alpine") && pos("lfedge/eve-alpine") < pos("lfedge/eve-pillar")) {
+	if !(pos("lfedge/eve-cross-compilers") < pos("lfedge/eve-optee-os") && pos("lfedge/eve-optee-os") < pos("lfedge/eve-bsp-imx")) {
 		t.Fatalf("unexpected order: %v", order)
 	}
 }

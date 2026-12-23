@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ARG LFEDGE_EVE_DEBUG_AUTO_TAG
-ARG LFEDGE_EVE_ALPINE_AUTO_TAG
+ARG LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG
+
+FROM lfedge/eve-sbom-tools:${LFEDGE_EVE_SBOM_TOOLS_AUTO_TAG} AS sbom-tools
+
 # Interactive mode for the installer
 FROM --platform=$BUILDPLATFORM lfedge/eve-rust:1.93.1-2 AS rust-host
 ARG TARGETARCH
@@ -33,7 +36,7 @@ RUN cp "/usr/local/my-installer/target/$CARGO_BUILD_TARGET/release/installer" /u
 FROM lfedge/eve-debug:${LFEDGE_EVE_DEBUG_AUTO_TAG} AS debug
 
 # Dockerfile to build installer img initrd
-FROM lfedge/eve-alpine:${LFEDGE_EVE_ALPINE_AUTO_TAG} AS build
+FROM alpine:3.24 AS build
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ENV BUILD_PKGS="mkinitfs grep patch make coreutils musl-dev gcc g++ perl \
     autoconf automake libtool file bsd-compat-headers libc-dev \
@@ -50,7 +53,14 @@ ENV PKGS="mtools dosfstools libarchive-tools sgdisk e2fsprogs util-linux \
     libgcc pixman libvncserver musl-utils \
     tpm2-tss-esys tpm2-tss-fapi tpm2-tss-rc \
     kmod-libs tpm2-tss-sys tpm2-tss-tctildr tpm2-abrmd libblkid cryptsetup-libs efibootmgr"
-RUN eve-alpine-deploy.sh
+# hadolint ignore=DL3018
+RUN apk add --no-cache $BUILD_PKGS
+# hadolint ignore=DL3018
+RUN mkdir -p /out/etc/apk /out/proc /out/tmp /out/var/cache/apk /out/var/cache/misc && \
+    chmod 0555 /out/proc && chmod 1777 /out/tmp && \
+    cp /etc/apk/repositories /out/etc/apk/ && \
+    apk add --no-cache --no-logfile --root /out --initdb --keys-dir /etc/apk/keys \
+        busybox alpine-release apk-tools $PKGS
 
 COPY src/ /src/
 WORKDIR /src
@@ -71,6 +81,7 @@ RUN ./bootstrap && \
 RUN cp /usr/local/lib/libtss2* /out/usr/lib/
 RUN strip --strip-unneeded /out/usr/lib/libtss2*.so*
 
+COPY --from=sbom-tools /bin/register-sbom-pkg.sh /bin/
 # Register tpm2-tss in the APK DB, mandatory for it to be included in the SBOM.
 RUN register-sbom-pkg.sh -n tpm2-tss -v 4.0.1 -l BSD-2-Clause -u https://github.com/tpm2-software/tpm2-tss
 
